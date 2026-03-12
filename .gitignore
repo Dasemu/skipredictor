@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.egg-info/
+
+# Data (raw data is collected per-server, not versioned)
+data/raw/
+data/processed/
+data/pipeline.log
+data/bot.log
+
+# ML models (trained per-server)
+ml/models/*.joblib
+ml/models/evaluation_report.json
+ml/models/*_feature_importances.json
+
+# Environment
+.env
+bot/.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# pytest
+.pytest_cache/
