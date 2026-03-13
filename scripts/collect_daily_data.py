@@ -44,10 +44,8 @@ from pipeline.build_dataset import DatasetBuilder
 from pipeline.feature_engineering import FeatureEngineer
 from predictor.hybrid_predictor import HybridPredictor
 from storage import (
-    AD_HOC_RUN_KIND,
     HISTORICAL_FEATURED_TABLE,
     LATEST_WEATHER_TABLE,
-    PUBLISHED_RUN_KIND,
     RUNTIME_DATASET_TABLE,
     RUNTIME_FEATURED_TABLE,
     SQLiteStore,
@@ -68,7 +66,7 @@ logger = logging.getLogger(__name__)
 # Storage
 # ---------------------------------------------------------------------------
 
-_DEFAULT_RUN_KIND = PUBLISHED_RUN_KIND
+_DEFAULT_RUN_KIND = "published"
 
 
 # ---------------------------------------------------------------------------
@@ -316,9 +314,9 @@ def generate_predictions(
     target_date: date,
     run_kind: str,
 ) -> None:
-    """Generate predictions for a target date and save them to SQLite."""
+    """Generate predictions for a target date and save them to current_forecasts."""
     logger.info("Step 5/5 - Generating predictions for %s.", target_date.isoformat())
-    predictions = {}
+    forecasts: list[dict] = []
     station_map = {r["station_id"]: r for r in station_records}
     feature_base_df = _load_prediction_feature_base(store, featured_df)
 
@@ -331,9 +329,6 @@ def generate_predictions(
         if weather_data is None:
             continue
 
-        # Build a feature row: target-date weather + today's station data.
-        # Current station observations are still the best proxy available for
-        # same-day or next-day inference.
         features_df = None
         if not feature_base_df.empty:
             anchor_row = _select_feature_anchor_row(
@@ -342,28 +337,35 @@ def generate_predictions(
                 target_date=target_date,
             )
             if anchor_row is not None:
-                # Start from the latest featured row (has rolling features)
                 features_df = anchor_row
                 features_df["date"] = pd.Timestamp(target_date)
-                # Overlay target-date weather
                 for col in weather_data:
                     if col in features_df.columns and col not in ("date", "station_id"):
                         features_df[col] = weather_data[col]
-                # Overlay today's station data as best proxy
                 station_rec = station_map.get(station_id, {})
                 if station_rec.get("snow_depth") is not None:
                     features_df["snow_depth"] = station_rec["snow_depth"]
                 if station_rec.get("lifts_open") is not None:
                     features_df["lifts_open"] = station_rec["lifts_open"]
 
-        # Also inject snow_depth into weather_data for the rules engine
         station_rec = station_map.get(station_id, {})
         if station_rec.get("snow_depth") is not None:
             weather_data["snow_depth"] = station_rec["snow_depth"]
 
         try:
             result = predictor.predict(station_id, weather_data, features_df)
-            predictions[station_id] = result
+            forecasts.append(
+                {
+                    "station_id": station_id,
+                    "prediction_date": target_date.isoformat(),
+                    "open_probability": result["open_probability"],
+                    "km_open": result["km_open"],
+                    "crowd_level": result["crowd_level"],
+                    "weather_summary": result.get("weather_summary"),
+                    "rule_notes": result.get("rule_overrides", []),
+                    "prediction_source": result["prediction_source"],
+                }
+            )
             logger.info(
                 "Prediction for %s: open=%.2f, km=%.1f, crowd=%s, source=%s",
                 station_id,
@@ -375,7 +377,7 @@ def generate_predictions(
         except Exception as exc:
             logger.error("Prediction failed for %s: %s", station_id, exc)
 
-    if not predictions:
+    if not forecasts:
         logger.error(
             "No predictions generated for %s; the requested horizon is outside the "
             "available forecast window or every station failed.",
@@ -383,13 +385,10 @@ def generate_predictions(
         )
         return
 
-    output = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "prediction_date": target_date.isoformat(),
-        "stations": predictions,
-    }
-    store.save_prediction_run(output, run_kind=run_kind)
-    logger.info("Predictions saved to SQLite as %s run.", run_kind)
+    # Archive existing and save new forecasts
+    store.archive_current_forecasts()
+    store.save_current_forecasts(forecasts, run_hour=0)
+    logger.info("Predictions saved to current_forecasts (%s).", run_kind)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -405,7 +404,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--run-kind",
-        choices=[PUBLISHED_RUN_KIND, AD_HOC_RUN_KIND],
+        choices=["published", "adhoc"],
         default=_DEFAULT_RUN_KIND,
         help=(
             "Whether this prediction run should be published to the bot "

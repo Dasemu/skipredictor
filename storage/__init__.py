@@ -1,7 +1,6 @@
 """SQLite-backed storage helpers for the ski predictor."""
 
 from storage.sqlite_store import (
-    AD_HOC_RUN_KIND,
     CROWD_ANALYSIS_TABLE,
     CURRENT_FORECASTS_TABLE,
     DEFAULT_DB_PATH,
@@ -15,14 +14,12 @@ from storage.sqlite_store import (
     LATEST_STATION_STATUS_TABLE,
     LATEST_WEATHER_TABLE,
     PAST_FORECASTS_TABLE,
-    PUBLISHED_RUN_KIND,
     RUNTIME_DATASET_TABLE,
     RUNTIME_FEATURED_TABLE,
     SQLiteStore,
 )
 
 __all__ = [
-    "AD_HOC_RUN_KIND",
     "CROWD_ANALYSIS_TABLE",
     "CURRENT_FORECASTS_TABLE",
     "DEFAULT_DB_PATH",
@@ -36,7 +33,6 @@ __all__ = [
     "LATEST_STATION_STATUS_TABLE",
     "LATEST_WEATHER_TABLE",
     "PAST_FORECASTS_TABLE",
-    "PUBLISHED_RUN_KIND",
     "RUNTIME_DATASET_TABLE",
     "RUNTIME_FEATURED_TABLE",
     "SQLiteStore",

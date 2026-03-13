@@ -1,7 +1,9 @@
 """Scheduled tasks for forecast generation and model retraining.
 
-These functions are invoked by APScheduler from the FastAPI lifespan and
-reuse the same pipeline components as ``scripts/collect_daily_data.py``.
+Three scheduled tasks:
+  - run_standard_task()  — 5h, 10h, 15h: archive + weather + predict
+  - run_extended_task()  — 20h: same + webcam + crowd + actuals scraping
+  - run_training_task()  — Sunday 21h: retrain ML models
 """
 
 from __future__ import annotations
@@ -35,21 +37,18 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Forecast cycle
+# Shared forecast logic
 # ---------------------------------------------------------------------------
 
 
-def run_forecast_cycle(run_hour: int) -> None:
-    """Execute a full forecast cycle for a given run hour.
+def _run_forecast_core(
+    *,
+    include_today: bool,
+    run_hour: int,
+) -> list[dict[str, Any]]:
+    """Shared forecast generation logic used by standard and extended tasks.
 
-    Steps:
-      1. Archive current forecasts into past_forecasts.
-      2. Fetch weather forecasts via Open-Meteo.
-      3. Scrape current station status.
-      4. Append to runtime dataset + feature engineering.
-      5. Generate predictions for each station x each forecast day.
-      6. Save results to current_forecasts.
-      7. At hour 20, scrape today's actual data into historical_actuals.
+    Returns the list of forecast dicts that were saved.
     """
     logger.info("=== Forecast cycle started (run_hour=%d) ===", run_hour)
     store = SQLiteStore()
@@ -72,7 +71,7 @@ def run_forecast_cycle(run_hour: int) -> None:
 
     if not weather_by_station:
         logger.error("No weather data collected. Aborting forecast cycle.")
-        return
+        return []
 
     # 3. Scrape station status
     scraper = StationScraper()
@@ -121,11 +120,11 @@ def run_forecast_cycle(run_hour: int) -> None:
     forecast_dates = _available_prediction_dates(
         weather_by_station,
         base_date=base_date,
-        include_today=run_hour < 15,
+        include_today=include_today,
     )
     if not forecast_dates:
         logger.error("No usable forecast dates were returned by the weather provider.")
-        return
+        return []
 
     # 6. Generate predictions
     predictor = HybridPredictor()
@@ -143,7 +142,6 @@ def run_forecast_cycle(run_hour: int) -> None:
             if weather_data is None:
                 continue
 
-            # Build feature row
             features_df = None
             if not feature_base_df.empty:
                 anchor = _select_feature_anchor_row(
@@ -192,66 +190,87 @@ def run_forecast_cycle(run_hour: int) -> None:
     if all_forecasts:
         store.save_current_forecasts(all_forecasts, run_hour)
 
-    # Also save as a published prediction run for the bot's existing flow
-    # (one run per distinct target date, same as collect_daily_data.py)
-    _save_as_prediction_runs(store, all_forecasts, run_hour)
-
-    # 8. At hour 20: scrape today's actual data and crowd density
-    if run_hour == 20:
-        _scrape_daily_actuals(store, scraper)
-        _collect_daily_crowd_density(store)
-
     logger.info(
         "=== Forecast cycle finished (run_hour=%d, forecasts=%d) ===",
         run_hour,
         len(all_forecasts),
     )
+    return all_forecasts
+
+
+# ---------------------------------------------------------------------------
+# Standard task (5h, 10h, 15h)
+# ---------------------------------------------------------------------------
+
+
+def run_standard_task() -> None:
+    """Standard forecast cycle: archive + weather + predict (today included)."""
+    _run_forecast_core(include_today=True, run_hour=_current_hour())
+
+
+# ---------------------------------------------------------------------------
+# Extended task (20h)
+# ---------------------------------------------------------------------------
+
+
+def run_extended_task() -> None:
+    """Extended forecast cycle: predictions from tomorrow + webcam + actuals."""
+    _run_forecast_core(include_today=False, run_hour=20)
+
+    store = SQLiteStore()
+    scraper = StationScraper()
+
+    # Scrape today's actual station data
+    _scrape_daily_actuals(store, scraper)
+
+    # Webcam snapshot + crowd analysis
+    _collect_daily_crowd_density(store)
+
+
+# ---------------------------------------------------------------------------
+# Training task (Sunday 21h)
+# ---------------------------------------------------------------------------
+
+
+def run_training_task() -> None:
+    """Run the full model retraining pipeline."""
+    logger.info("=== Model retraining triggered by scheduler ===")
+    try:
+        exit_code = retrain_main()
+        if exit_code != 0:
+            logger.error("Retraining finished with exit code %d.", exit_code)
+        else:
+            logger.info("=== Model retraining completed successfully ===")
+    except Exception as exc:
+        logger.error("Retraining failed: %s", exc, exc_info=True)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _current_hour() -> int:
+    """Return the current hour in Europe/Madrid."""
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("Europe/Madrid")).hour
 
 
 def _collect_daily_crowd_density(store: SQLiteStore) -> None:
     """Download and analyze today's 10:00 AM webcam snapshot from Infonieve."""
     logger.info("Collecting today's crowd density from historical archive.")
-    # Local import to avoid circular dependencies
-    from scripts.collect_historical_webcams import HistoricalWebcamCollector
+    from scripts.collect_historical_webcams import HISTORICAL_CONFIG, HistoricalWebcamCollector
 
     collector = HistoricalWebcamCollector(store=store)
     today = date.today()
-    
-    # Process for each configured historical station
-    from scripts.collect_historical_webcams import HISTORICAL_CONFIG
+
     for station_id in HISTORICAL_CONFIG:
         try:
             logger.info("Collecting historical snapshot for %s on %s", station_id, today)
             collector.process_day(station_id, today)
         except Exception as exc:
             logger.error("Daily crowd collection failed for %s: %s", station_id, exc)
-
-
-def _save_as_prediction_runs(
-    store: SQLiteStore,
-    forecasts: list[dict[str, Any]],
-    run_hour: int,
-) -> None:
-    """Persist forecasts as published prediction_runs for bot compatibility."""
-    by_date: dict[str, dict[str, Any]] = {}
-    for f in forecasts:
-        by_date.setdefault(f["prediction_date"], {})[f["station_id"]] = {
-            "station_name": f["station_id"],
-            "open_probability": f["open_probability"],
-            "km_open": f["km_open"],
-            "crowd_level": f["crowd_level"],
-            "weather_summary": f.get("weather_summary"),
-            "rule_overrides": f.get("rule_notes", []),
-            "prediction_source": f["prediction_source"],
-        }
-
-    for pred_date, stations in by_date.items():
-        payload = {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "prediction_date": pred_date,
-            "stations": stations,
-        }
-        store.save_prediction_run(payload, run_kind="published")
 
 
 def _scrape_daily_actuals(store: SQLiteStore, scraper: StationScraper) -> None:
@@ -278,21 +297,3 @@ def _scrape_daily_actuals(store: SQLiteStore, scraper: StationScraper) -> None:
 
     if records:
         store.save_historical_actual(records)
-
-
-# ---------------------------------------------------------------------------
-# Retrain
-# ---------------------------------------------------------------------------
-
-
-def run_retrain() -> None:
-    """Run the full model retraining pipeline."""
-    logger.info("=== Model retraining triggered by scheduler ===")
-    try:
-        exit_code = retrain_main()
-        if exit_code != 0:
-            logger.error("Retraining finished with exit code %d.", exit_code)
-        else:
-            logger.info("=== Model retraining completed successfully ===")
-    except Exception as exc:
-        logger.error("Retraining failed: %s", exc, exc_info=True)
