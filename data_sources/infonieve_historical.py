@@ -17,6 +17,7 @@ and stores the combined raw history in SQLite.
 import io
 import logging
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -45,6 +46,49 @@ _USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/120.0.0.0 Safari/537.36"
 )
+
+
+def _normalise_history_dates(
+    df: pd.DataFrame,
+    *,
+    cutoff_date: date | None = None,
+) -> pd.DataFrame:
+    """Parse Infonieve ISO dates strictly and drop future placeholder rows.
+
+    Infonieve's historical TSV currently emits ISO-formatted dates
+    (``YYYY-MM-DD``), but it also includes future rows for the active season.
+    Those future rows are not valid training labels and must be excluded.
+
+    Parameters
+    ----------
+    df:
+        Raw DataFrame containing a ``date`` column from the TSV endpoint.
+    cutoff_date:
+        Maximum date to keep. Defaults to yesterday so the historical station
+        table stays aligned with the weather archive range.
+    """
+    payload = df.copy()
+    payload["date"] = pd.to_datetime(
+        payload["date"],
+        format="%Y-%m-%d",
+        errors="raise",
+    )
+
+    if cutoff_date is None:
+        cutoff_date = date.today() - timedelta(days=1)
+
+    cutoff_ts = pd.Timestamp(cutoff_date)
+    original_len = len(payload)
+    payload = payload[payload["date"] <= cutoff_ts].copy()
+    dropped = original_len - len(payload)
+    if dropped > 0:
+        logger.info(
+            "Dropped %d future station rows after %s from Infonieve history.",
+            dropped,
+            cutoff_ts.date().isoformat(),
+        )
+
+    return payload
 
 
 def download_season(
@@ -138,9 +182,9 @@ def download_all_history(store: SQLiteStore | None = None) -> pd.DataFrame:
 
     combined = pd.concat(all_frames, ignore_index=True)
 
-    # Normalize the date column
-    if "date" in combined.columns:
-        combined["date"] = pd.to_datetime(combined["date"], format="mixed", dayfirst=True)
+    # Infonieve currently returns ISO dates, but also emits future rows for
+    # the active season. Keep only complete historical days.
+    combined = _normalise_history_dates(combined)
 
     # Sort
     combined = combined.sort_values(["station_id", "date"]).reset_index(drop=True)
