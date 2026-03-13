@@ -6,12 +6,11 @@ Tests cover:
 - analyze_image() with a mocked YOLO model.
 - estimate_crowd_level() with mocked WebcamCollector and YOLO.
 - analyze_all_stations() integration across all three stations.
-- JSON persistence of results.
+- SQLite persistence of results.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -95,10 +94,11 @@ def _make_analyzer(tmp_path: Path) -> "CrowdAnalyzer":
         return_value=_STATIONS_CONFIG["stations"],
     ):
         from data_sources.crowd_analyzer import CrowdAnalyzer
+        from storage import SQLiteStore
 
         analyzer = CrowdAnalyzer(
             config_path=tmp_path / "stations.yaml",
-            output_dir=tmp_path,
+            store=SQLiteStore(tmp_path / "skipredictor.db"),
         )
     return analyzer
 
@@ -146,20 +146,21 @@ class TestInstantiation:
         # The model must remain un-loaded (lazy) after construction.
         assert analyzer._model is None
 
-    def test_output_dir_is_created(self, tmp_path):
-        """The output directory must exist after initialisation."""
-        out_dir = tmp_path / "outputs" / "raw"
+    def test_store_is_initialized(self, tmp_path):
+        """The analyzer must initialise a writable SQLite store."""
         with patch(
             "data_sources.crowd_analyzer.CrowdAnalyzer._load_stations",
             return_value=_STATIONS_CONFIG["stations"],
         ):
             from data_sources.crowd_analyzer import CrowdAnalyzer
+            from storage import SQLiteStore
 
-            CrowdAnalyzer(
+            analyzer = CrowdAnalyzer(
                 config_path=tmp_path / "stations.yaml",
-                output_dir=out_dir,
+                store=SQLiteStore(tmp_path / "skipredictor.db"),
             )
-        assert out_dir.is_dir()
+        assert analyzer.store.db_path == tmp_path / "skipredictor.db"
+        assert analyzer.store.db_path.exists()
 
     def test_stations_are_loaded(self, tmp_path):
         """All three stations must be present in self.stations after init."""
@@ -403,39 +404,38 @@ class TestEstimateCrowdLevel:
         result = self._run_with_mocks(tmp_path, "pajares", [], [], [])
         assert result["crowd_density"] == "unknown"
 
-    def test_result_is_saved_to_json(self, tmp_path):
-        """A JSON file must be written to output_dir after analysis."""
+    def test_result_is_saved_to_sqlite(self, tmp_path):
+        """A crowd-analysis row must be written to SQLite after analysis."""
         img = str(tmp_path / "frame.jpg")
         self._run_with_mocks(tmp_path, "pajares", [img], ["person"] * 3, [0.9] * 3)
-        from datetime import date
+        from storage import SQLiteStore
 
-        today = date.today().strftime("%Y-%m-%d")
-        json_file = tmp_path / f"crowd_pajares_{today}.json"
-        assert json_file.exists()
+        store = SQLiteStore(tmp_path / "skipredictor.db")
+        rows = store.load_crowd_analyses(station_id="pajares")
+        assert len(rows) == 1
 
-    def test_json_contains_valid_list(self, tmp_path):
-        """The saved JSON file must contain a list with at least one result."""
+    def test_sqlite_contains_saved_row(self, tmp_path):
+        """The saved SQLite row must retain the analysis payload."""
         img = str(tmp_path / "frame.jpg")
         self._run_with_mocks(tmp_path, "pajares", [img], ["car"], [0.85])
-        from datetime import date
+        from storage import SQLiteStore
 
-        today = date.today().strftime("%Y-%m-%d")
-        json_file = tmp_path / f"crowd_pajares_{today}.json"
-        data = json.loads(json_file.read_text())
-        assert isinstance(data, list)
-        assert len(data) >= 1
+        store = SQLiteStore(tmp_path / "skipredictor.db")
+        rows = store.load_crowd_analyses(station_id="pajares")
+        assert len(rows) == 1
+        assert rows.iloc[0]["crowd_density"] == "low"
+        assert rows.iloc[0]["confidence_scores"] == [0.85]
 
-    def test_multiple_calls_append_to_json(self, tmp_path):
-        """Successive calls must append results to the same JSON file."""
+    def test_multiple_calls_append_to_sqlite(self, tmp_path):
+        """Successive calls must append results to SQLite."""
         img = str(tmp_path / "frame.jpg")
         self._run_with_mocks(tmp_path, "sanisidro", [img], ["car"], [0.9])
         self._run_with_mocks(tmp_path, "sanisidro", [img], ["person"], [0.8])
-        from datetime import date
+        from storage import SQLiteStore
 
-        today = date.today().strftime("%Y-%m-%d")
-        json_file = tmp_path / f"crowd_sanisidro_{today}.json"
-        data = json.loads(json_file.read_text())
-        assert len(data) == 2
+        store = SQLiteStore(tmp_path / "skipredictor.db")
+        rows = store.load_crowd_analyses(station_id="sanisidro")
+        assert len(rows) == 2
 
 
 # ---------------------------------------------------------------------------
