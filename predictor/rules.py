@@ -158,8 +158,8 @@ class RulesEngine:
             if wind_gust >= wind_threshold:
                 force_closed = True
                 reasons.append(
-                    f"Wind gust {wind_gust:.1f} km/h exceeds closure threshold "
-                    f"of {wind_threshold} km/h."
+                    f"Rachas de viento de {wind_gust:.1f} km/h superan el umbral de cierre de "
+                    f"{wind_threshold} km/h."
                 )
                 logger.info(
                     "[%s] Rule 1 fired: wind gust %.1f > %.1f km/h -> force_closed",
@@ -177,8 +177,8 @@ class RulesEngine:
                 force_closed = True
                 km_factor = 0.0
                 reasons.append(
-                    f"Snow depth {snow_depth:.1f} cm is below the minimum "
-                    f"required {min_snow} cm."
+                    f"El espesor de nieve ({snow_depth:.1f} cm) está por debajo del mínimo "
+                    f"requerido ({min_snow} cm)."
                 )
                 logger.info(
                     "[%s] Rule 2 fired: snow depth %.1f < %.1f cm -> force_closed",
@@ -198,8 +198,8 @@ class RulesEngine:
         ):
             km_factor = max(0.0, km_factor - _WARM_RAIN_KM_FACTOR_REDUCTION)
             reasons.append(
-                f"Temperature {temp_max:.1f} °C above {_RAIN_TEMPERATURE_THRESHOLD_C} °C "
-                f"with {precip:.1f} mm precipitation; estimated open slopes reduced."
+                f"Temperatura de {temp_max:.1f} °C (superior a {_RAIN_TEMPERATURE_THRESHOLD_C} °C) "
+                f"con {precip:.1f} mm de precipitación; se estima una reducción de pistas abiertas."
             )
             logger.info(
                 "[%s] Rule 3 fired: temp %.1f °C + rain %.1f mm -> km_factor reduced to %.2f",
@@ -222,8 +222,8 @@ class RulesEngine:
         ):
             force_open = True
             reasons.append(
-                f"Heavy fresh snow ({snowfall_24h:.1f} cm in 24 h) with manageable "
-                f"wind ({wind_speed:.1f} km/h); station very likely open and busy."
+                f"Nevada intensa ({snowfall_24h:.1f} cm en 24 h) con viento moderado "
+                f"({wind_speed:.1f} km/h); es muy probable que la estación abra y esté concurrida."
             )
             logger.info(
                 "[%s] Rule 4 fired: heavy snow %.1f cm + wind %.1f km/h -> force_open",
@@ -240,15 +240,15 @@ class RulesEngine:
 
         if not is_busy_day and no_fresh_snow and not force_closed:
             reasons.append(
-                "Weekday with no significant fresh snow; crowd level expected to be low."
+                "Día laborable sin nevadas significativas; se espera un nivel de afluencia bajo."
             )
             logger.debug("[%s] Rule 5 fired: weekday + no fresh snow -> low crowd", station_name)
 
         # ---- Rule 6: Weekend/holiday + fresh snow -> high crowd ----------
         if is_busy_day and snowfall_24h is not None and snowfall_24h >= 5.0 and not force_closed:
             reasons.append(
-                f"Weekend or holiday with {snowfall_24h:.1f} cm of fresh snow; "
-                "crowd level expected to be high."
+                f"Fin de semana o festivo con {snowfall_24h:.1f} cm de nieve fresca; "
+                "se espera un nivel de afluencia alto."
             )
             logger.debug(
                 "[%s] Rule 6 fired: busy day + fresh snow %.1f cm -> high crowd",
