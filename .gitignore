@@ -25,6 +25,9 @@ bot/.env
 .vscode/
 *.swp
 
+# Worktrees
+.tmp/
+
 # OS
 .DS_Store
 
