@@ -107,10 +107,6 @@ def test_crowd_analysis_roundtrip(tmp_path):
             "timestamp": "2026-03-13T11:00:00",
             "station_id": "sanisidro",
             "image_path": "/tmp/frame.jpg",
-            "cars_detected": 5,
-            "people_detected": 2,
-            "buses_detected": 0,
-            "total_vehicles": 5,
             "crowd_density": "low",
             "confidence_scores": [0.91, 0.88],
         }
@@ -120,10 +116,6 @@ def test_crowd_analysis_roundtrip(tmp_path):
             "timestamp": "2026-03-13T12:00:00",
             "station_id": "sanisidro",
             "image_path": "/tmp/frame2.jpg",
-            "cars_detected": 25,
-            "people_detected": 4,
-            "buses_detected": 1,
-            "total_vehicles": 26,
             "crowd_density": "medium",
             "confidence_scores": [0.77],
         }

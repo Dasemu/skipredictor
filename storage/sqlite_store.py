@@ -318,24 +318,16 @@ class SQLiteStore:
                     analysis_date,
                     station_id,
                     image_path,
-                    cars_detected,
-                    people_detected,
-                    buses_detected,
-                    total_vehicles,
                     crowd_density,
                     confidence_scores_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     analyzed_at,
                     analysis_date,
                     result.get("station_id"),
                     result.get("image_path"),
-                    int(result.get("cars_detected", 0)),
-                    int(result.get("people_detected", 0)),
-                    int(result.get("buses_detected", 0)),
-                    int(result.get("total_vehicles", 0)),
                     result.get("crowd_density"),
                     json.dumps(result.get("confidence_scores") or [], ensure_ascii=False),
                 ),
@@ -370,8 +362,7 @@ class SQLiteStore:
 
         query = f"""
             SELECT analyzed_at, analysis_date, station_id, image_path,
-                   cars_detected, people_detected, buses_detected,
-                   total_vehicles, crowd_density, confidence_scores_json
+                   crowd_density, confidence_scores_json
             FROM crowd_analysis
             {where}
             ORDER BY analyzed_at ASC, id ASC
@@ -645,10 +636,6 @@ class SQLiteStore:
                     analysis_date TEXT NOT NULL,
                     station_id TEXT NOT NULL,
                     image_path TEXT,
-                    cars_detected INTEGER NOT NULL,
-                    people_detected INTEGER NOT NULL,
-                    buses_detected INTEGER NOT NULL,
-                    total_vehicles INTEGER NOT NULL,
                     crowd_density TEXT NOT NULL,
                     confidence_scores_json TEXT NOT NULL
                 );
