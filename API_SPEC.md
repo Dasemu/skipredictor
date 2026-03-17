@@ -99,7 +99,9 @@ Get the latest forecast for **all stations**. Returns today + next 7 days per st
           "km_open": 18.5,
           "max_km": 22.0,
           "crowd_level": "medium",
-          "weather_summary": "Nieve ligera, -2°C, viento 25 km/h",
+          "sky_condition": "nublado",
+          "snow_type": "húmeda",
+          "weather_summary": "Nublado | Tª -2–2 °C | Nieve 5 cm | Lluvia 2.0 mm | Rachas 25 km/h",
           "rule_notes": [],
           "prediction_source": "hybrid"
         }
@@ -246,9 +248,21 @@ The backend (FastAPI + APScheduler) orchestrates these tasks internally:
 | open_probability | REAL |
 | km_open | REAL |
 | crowd_level | TEXT |
+| sky_condition | TEXT |
+| snow_type | TEXT |
+| weather_code | INTEGER |
 | weather_summary | TEXT |
 | rule_notes_json | TEXT |
 | prediction_source | TEXT |
+
+### `notification_subscribers`
+| Column | Type |
+|---|---|
+| id | INTEGER PK |
+| telegram_chat_id | INTEGER UNIQUE |
+| telegram_username | TEXT |
+| subscribed_at | TEXT |
+| active | INTEGER |
 
 ### `training_runs`
 | Column | Type |

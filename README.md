@@ -12,7 +12,9 @@ SkiPredictor uses a hybrid approach (Rules Engine + Machine Learning) to provide
   - **Telegram Bot**: Instant updates and interactive station queries.
   - **FastAPI Backend**: Professional REST API for integration with web and mobile apps.
   - **Scheduled Tasks**: Internal APScheduler manages forecast cycles and weekly model retraining.
-- **Crowd Analysis**: Experimental YOLOv8-based crowd detection via public webcams.
+- **Crowd Analysis**: YOLOv11-based crowd detection via public webcams.
+- **Push Notifications**: Telegram users can subscribe to daily forecasts via `/suscribir` and `/desuscribir` commands.
+- **Admin Accuracy Reports**: Daily divergence analysis sent to admin Telegram accounts comparing predictions vs. actual data.
 
 ## 🛠️ Core Components
 
