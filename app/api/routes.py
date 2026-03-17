@@ -243,6 +243,8 @@ def _rows_to_day_forecasts(
                 km_open=r.get("km_open"),
                 max_km=max_km,
                 crowd_level=r.get("crowd_level"),
+                sky_condition=r.get("sky_condition"),
+                snow_type=r.get("snow_type"),
                 weather_summary=r.get("weather_summary"),
                 rule_notes=notes,
                 prediction_source=r.get("prediction_source"),

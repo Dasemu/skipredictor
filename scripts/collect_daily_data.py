@@ -361,6 +361,8 @@ def generate_predictions(
                     "open_probability": result["open_probability"],
                     "km_open": result["km_open"],
                     "crowd_level": result["crowd_level"],
+                    "sky_condition": result.get("sky_condition"),
+                    "snow_type": result.get("snow_type"),
                     "weather_summary": result.get("weather_summary"),
                     "rule_notes": result.get("rule_overrides", []),
                     "prediction_source": result["prediction_source"],
