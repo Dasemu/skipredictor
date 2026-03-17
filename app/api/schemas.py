@@ -31,6 +31,8 @@ class DayForecast(BaseModel):
     km_open: float | None = None
     max_km: float | None = None
     crowd_level: str | None = None
+    sky_condition: str | None = None
+    snow_type: str | None = None
     weather_summary: str | None = None
     rule_notes: list[str] = Field(default_factory=list)
     prediction_source: str | None = None

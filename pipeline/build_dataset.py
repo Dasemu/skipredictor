@@ -33,6 +33,7 @@ _INTERPOLATABLE_WEATHER_COLS = [
     "wind_direction_10m_dominant",
     "relative_humidity_2m_mean",
     "surface_pressure_mean",
+    "weather_code",
 ]
 
 # Station operational columns are TARGET variables for ML and must NEVER
