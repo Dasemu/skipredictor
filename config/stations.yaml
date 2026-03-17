@@ -8,7 +8,6 @@ stations:
     minimum_snow_depth: 30  # cm
     max_km_skiable: 22.0
     url: "https://www.valgrande-pajares.com"
-    telegram_command: "/pajares"
     webcams:
       # infonieve.es embeds a timestamp in the filename for Pajares.
       # The collector resolves the current URL by scraping the page at runtime.
@@ -33,7 +32,6 @@ stations:
     minimum_snow_depth: 30
     max_km_skiable: 31.0
     url: "https://www.san-isidro.net"
-    telegram_command: "/sanisidro"
     webcams:
       # Static snapshot URLs served by nieveleonsanisidro.com.
       # These are overwritten in-place on each camera refresh cycle (no timestamp).
@@ -61,7 +59,6 @@ stations:
     minimum_snow_depth: 30
     max_km_skiable: 8.6
     url: "https://www.fuentesdeinvierno.com"
-    telegram_command: "/fuentes"
     webcams:
       # fuentesdeinvierno.com serves snapshots under /tmp/ with a self-signed TLS
       # certificate.  ssl_verify is set to false for these entries.
