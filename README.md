@@ -35,14 +35,14 @@ cd skipredictor
 ./start.sh --cron --collect-now --bot
 ```
 
-*See [DEPLOYMENT.md](DEPLOYMENT.md) for detailed server setup, ML training, and systemd integration.*
+*See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for detailed server setup, ML training, and systemd integration.*
 
 ## 📖 Documentation
 
-- [API Specification](API_SPEC.md): REST API endpoints, schemas, and authentication.
-- [Deployment Guide](DEPLOYMENT.md): Server installation, cron jobs, and ML workflows.
-- [Operations Guide](OPERATIONS.md): Common administrative tasks and troubleshooting.
-- [TODO / Roadmap](TODO.md): Current status and planned features.
+- [API Specification](docs/API_SPEC.md): REST API endpoints, schemas, and authentication.
+- [Deployment Guide](docs/DEPLOYMENT.md): Server installation, cron jobs, and ML workflows.
+- [Operations Guide](docs/OPERATIONS.md): Common administrative tasks and troubleshooting.
+- [TODO / Roadmap](docs/TODO.md): Current status and planned features.
 
 ## ⚖️ License
 
