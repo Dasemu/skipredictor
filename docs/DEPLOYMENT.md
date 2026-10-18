@@ -84,7 +84,7 @@ WantedBy=multi-user.target
 
 ## Legacy Cron Jobs (Optional)
 
-If you prefer not to use the internal scheduler, you can still use standard cron jobs for daily collection and retraining. See [OPERATIONS.md](OPERATIONS.md) for details.
+If you prefer not to use the internal scheduler, you can still use standard cron jobs for daily collection and retraining. See [OPERATIONS.md](./OPERATIONS.md) for details.
 
 ## Monitoring
 
@@ -94,4 +94,4 @@ If you prefer not to use the internal scheduler, you can still use standard cron
 
 ## Project Structure
 
-*See [README.md](README.md) for the full directory tree.*
+*See [README.md](../README.md) for the full directory tree.*
