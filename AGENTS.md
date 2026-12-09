@@ -36,11 +36,11 @@ This repository is designed to be developed collaboratively by AI coding agents.
 **CRITICAL**: Agents MUST create a new **git worktree** for every new feature, major refactor, or non-trivial task. This ensures a clean workspace, allows for parallel research/development, and prevents context contamination.
 
 **Correct Workflow for Agents:**
-1.  Create a worktree: `git worktree add ../feature-name -b feature-branch`
+1.  Create a worktree from `development`: `git worktree add ../feature-name -b feat/feature-name development`
 2.  Switch to the worktree: `cd ../feature-name`
 3.  Implement, test, and commit inside the worktree.
-4.  Merge back to `main` from the original directory.
-5.  Cleanup: `git worktree remove ../feature-name` and `git branch -d feature-branch`.
+4.  Push the branch and open a PR against `development` (see the Git workflow in `CLAUDE.md`); never commit to `main` or `development` directly.
+5.  Cleanup after the merge: `git worktree remove ../feature-name` and `git branch -d feat/feature-name`.
 
 Core System Philosophy
 
