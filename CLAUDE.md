@@ -70,8 +70,10 @@ VPS/LXC under systemd (no Docker), one uvicorn process. Systemd unit and install
 `docs/DEPLOYMENT.md`; day-to-day tasks: `docs/OPERATIONS.md`. Env vars: `.env.example`.
 
 ## Gotchas
-- `ultralytics`/`opencv-python-headless` and `lightgbm` make installs ~2 GB; the first run
-  downloads YOLO weights (`yolov8n.pt` is committed).
+- `ultralytics`/`opencv-python-headless` and `lightgbm` make installs ~2 GB. Crowd analysis
+  uses `yolov11m.pt`, downloaded on first use; the committed `yolov8n.pt` is not used.
+- The app does not load `.env`: export it in the shell or use systemd's `EnvironmentFile`.
+- Logs go to stdout (journald in production); there are no log files.
 - Historical webcam downloads must resolve the real image URL or they silently save HTML
   as `.jpg` (see `LESSONS.md`).
 - `data/` and `ml/models/*.joblib` are per-server and not versioned.

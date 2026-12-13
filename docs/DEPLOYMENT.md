@@ -1,97 +1,89 @@
-# Ski Predictor - Deployment and Operations Guide
+# Deployment
 
-## Quick Start
-
-```bash
-git clone https://git.dariosevilla.es/dasemu/skipredictor.git
-cd skipredictor
-./start.sh --cron --collect-now --bot
-```
+SkiPredictor runs as a single process (FastAPI + APScheduler + Telegram bot) on a Debian or
+Ubuntu VPS/LXC under systemd. There is no Docker deployment.
 
 ## Requirements
 
 - Python 3.11+
-- ~2 GB disk (YOLO model downloads on first run)
-- Internet access (Open-Meteo API, infonieve.es scraping, Telegram API)
-- **Environment Variables**:
-  - `TELEGRAM_BOT_TOKEN`: Required for the Telegram bot.
-  - `JWT_SECRET_KEY`: Required for the FastAPI backend authentication.
-  - `ADMIN_TELEGRAM_IDS` (optional): Comma-separated Telegram user IDs for daily accuracy reports (e.g., `123456789,987654321`).
+- ~2 GB of disk (ML/YOLO dependencies; YOLO weights download on first use)
+- Outbound access to Open-Meteo, infonieve.es and the Telegram API
 
-## ML Training
+## Environment variables
 
-### First-time training (full historical dataset)
+Defined in `.env.example`; copy it to `.env` and fill it in.
 
-This downloads 16+ seasons of station data from infonieve.es, fetches matching historical weather from Open-Meteo, builds features, and trains all 3 models:
+| Variable | Required | Purpose |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | for the bot | Without it the API runs but the bot and notifications are skipped. |
+| `JWT_SECRET_KEY` | yes | Signs the API's JWTs. |
+| `ADMIN_TELEGRAM_IDS` | no | Comma-separated Telegram IDs that receive daily accuracy reports. |
+| `SKIPREDICTOR_DB_PATH` | no | Overrides the SQLite path (default `data/processed/skipredictor.db`). |
+
+The application does not read `.env` by itself: load it in the shell (`set -a; . ./.env; set +a`)
+or through systemd's `EnvironmentFile`. `setup.sh` loads it when present.
+
+## Install
 
 ```bash
-# 1. Download historical station data from infonieve.es
-.venv/bin/python data_sources/infonieve_historical.py
-
-# 2. Build the full dataset (weather + station merge) and train models
-.venv/bin/python scripts/build_full_dataset.py
+git clone https://github.com/Dasemu/skipredictor.git
+cd skipredictor
+cp .env.example .env   # then edit it
+./setup.sh
 ```
 
-Output:
-- `data/processed/skipredictor.db`: SQLite database with all data.
-- `ml/models/*.joblib`: Trained models.
+`setup.sh` creates `.venv`, installs `requirements.txt`, creates `data/` and `ml/models/`,
+builds the historical dataset, downloads historical webcam snapshots with crowd analysis,
+and trains the models.
 
-### Retraining with accumulated data
+## ML training
+
+First-time training from the full history (16+ seasons from infonieve.es plus matching
+Open-Meteo weather):
+
+```bash
+.venv/bin/python data_sources/infonieve_historical.py   # download station history
+.venv/bin/python -m scripts.build_full_dataset          # build dataset and train
+```
+
+`--skip-training` builds the dataset only. Results go to the SQLite database and
+`ml/models/*.joblib` (both per-server, not versioned).
+
+Retrain with the accumulated data (the scheduler also does this every Sunday at 21:00):
 
 ```bash
 .venv/bin/python scripts/retrain_model.py
 ```
 
-## FastAPI Backend & Scheduler
+## systemd service
 
-The backend uses FastAPI and includes an internal APScheduler to:
-- Run forecast cycles at 05:00, 10:00, 15:00, and 20:00 (Europe/Madrid)
-- At 20:00 specifically: send push notifications to subscribed users and accuracy reports to admins
-- Retrain ML models weekly on Sundays at 21:00
-- Manage the Telegram bot as in-process polling
-
-### Running the Backend
-
-```bash
-export TELEGRAM_BOT_TOKEN='...'
-export JWT_SECRET_KEY='...'
-export ADMIN_TELEGRAM_IDS='123456789,987654321'  # Optional
-.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-### Systemd Service Setup
-
-Create `/etc/systemd/system/skipredictor.service`:
+Create `/etc/systemd/system/skipredictor.service`, adjusting user and paths:
 
 ```ini
 [Unit]
-Description=SkiPredictor Backend & Bot
-After=network.target
+Description=SkiPredictor (API, scheduler and Telegram bot)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=dasemu
-WorkingDirectory=/path/to/skipredictor
-Environment=TELEGRAM_BOT_TOKEN=your_token
-Environment=JWT_SECRET_KEY=your_secret
-Environment=ADMIN_TELEGRAM_IDS=123456789,987654321
-ExecStart=/path/to/skipredictor/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+User=skipredictor
+WorkingDirectory=/opt/skipredictor
+EnvironmentFile=/opt/skipredictor/.env
+ExecStart=/opt/skipredictor/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-## Legacy Cron Jobs (Optional)
-
-If you prefer not to use the internal scheduler, you can still use standard cron jobs for daily collection and retraining. See [OPERATIONS.md](./OPERATIONS.md) for details.
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now skipredictor
+```
 
 ## Monitoring
 
-- **Logs**: `data/pipeline.log`, `data/retrain.log`, `data/bot.log`.
-- **API Status**: `GET /api/v1/status` (requires auth).
-- **Health**: `GET /api/v1/health` (public).
-
-## Project Structure
-
-*See [README.md](../README.md) for the full directory tree.*
+- Logs go to stdout/stderr: `journalctl -u skipredictor -f`.
+- Health (public): `GET /api/v1/health`.
+- Status (JWT required): `GET /api/v1/status`, with last/next runs, training info and bot state.

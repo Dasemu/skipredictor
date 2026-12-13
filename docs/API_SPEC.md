@@ -2,13 +2,23 @@
 
 Base URL: `/api/v1`
 
-All responses use JSON. Dates use ISO 8601 format (`YYYY-MM-DD`). Timestamps use ISO 8601 with timezone (`YYYY-MM-DDTHH:MM:SS+HH:MM`).
+All responses use JSON. Dates are ISO 8601 strings (`YYYY-MM-DD`). Timestamps are ISO 8601 strings (e.g. `2026-03-13T10:00:00+01:00`); forecast and training timestamps are returned as stored in SQLite.
+
+Both routers (`app/api/routes.py` and `app/api/auth.py`) are mounted by `app/main.py` under the `/api/v1` prefix. FastAPI's default interactive docs (`/docs`, `/openapi.json`) are also available.
+
+Errors use FastAPI's standard body `{"detail": "..."}`. Request validation failures return `422`.
 
 ---
 
 ## Authentication
 
-All endpoints except `/health`, `/auth/register`, and `/auth/login` require a valid JWT bearer token.
+All endpoints except `/health`, `/auth/register`, and `/auth/login` require a valid JWT bearer token (`Authorization: Bearer <token>`).
+
+- Tokens are obtained with `POST /auth/login` after creating an account with `POST /auth/register`.
+- Tokens are signed with HS256 using the `JWT_SECRET_KEY` environment variable (required; if it is unset, endpoints that create or validate tokens fail with a server error). Claims: `sub` (user id), `email`, `iat`, `exp`.
+- Tokens expire 14 days after issue. There is no refresh endpoint; log in again.
+- Passwords are stored as bcrypt hashes.
+- A missing, invalid or expired token returns `401`: `{"detail": "Not authenticated"}` when the header is missing, `{"detail": "login required"}` otherwise.
 
 ### `POST /api/v1/auth/register`
 
@@ -21,6 +31,8 @@ Create a new user account.
   "password": "securepassword123"
 }
 ```
+- `email`: string, min length 3 (no email-format validation)
+- `password`: string, min length 8
 
 **Response 201:**
 ```json
@@ -30,15 +42,17 @@ Create a new user account.
 }
 ```
 
+**Errors:** `409` (`"email already registered"`), `422` (validation).
+
 ---
 
 ### `POST /api/v1/auth/login`
 
-Obtain a JWT token valid for 14 days. Uses OAuth2 Password Flow (form data).
+Obtain a JWT valid for 14 days. Uses the OAuth2 password flow (`application/x-www-form-urlencoded` form data).
 
-**Request Body (form-data):**
-- `username`: email
-- `password`: password
+**Request Body (form data):**
+- `username`: the account email
+- `password`: the account password
 
 **Response 200:**
 ```json
@@ -48,13 +62,17 @@ Obtain a JWT token valid for 14 days. Uses OAuth2 Password Flow (form data).
 }
 ```
 
+**Errors:** `401` (`"invalid credentials"`), `422` (missing form fields).
+
 ---
 
 ## Stations
 
 ### `GET /api/v1/stations`
 
-List all tracked ski stations with metadata.
+List all tracked ski stations with metadata, read from `config/stations.yaml`. Requires auth.
+
+**Fields:** `station_id` (str), `name` (str), `max_km` (float), `latitude` (float), `longitude` (float), `altitude` (int), `wind_closure_threshold_kmh` (int), `min_snow_depth_cm` (int).
 
 **Response 200:**
 ```json
@@ -80,7 +98,7 @@ List all tracked ski stations with metadata.
 
 ### `GET /api/v1/forecast`
 
-Get the latest forecast for **all stations**. Returns today + next 7 days per station.
+Get the latest forecast for **all stations** (the rows of `current_forecasts`, grouped by station and ordered by date). Requires auth. The number of days per station depends on the weather data available at the last run.
 
 **Response 200:**
 ```json
@@ -112,18 +130,19 @@ Get the latest forecast for **all stations**. Returns today + next 7 days per st
 ```
 
 **Notes:**
-- `open_label`: `"Abierta"` (>=0.70), `"Probable apertura"` (>=0.40), `"Cerrada"` (<0.40)
-- At run hours 15 and 20, `days[0]` is tomorrow (today is omitted)
-- At run hours 00, 05, and 10, `days[0]` is today
+- `generated_at` and `run_hour` are `null` and `stations` is `{}` when no forecast has been stored yet.
+- Day fields: `date` (str), `open_probability` (float, nullable), `open_label` (str, nullable), `km_open` (float, nullable), `max_km` (float, nullable), `crowd_level` (str, nullable), `sky_condition` (str, nullable), `snow_type` (str, nullable), `weather_summary` (str, nullable), `rule_notes` (list of str), `prediction_source` (str, nullable).
+- `open_label` is derived from `open_probability`: `"Abierta"` (>=0.70), `"Probable apertura"` (>=0.40), `"Cerrada"` (<0.40); `null` if the probability is `null`.
+- `run_hour` is the hour of the run that produced the forecast. The 20:00 extended run omits today (`days[0]` is tomorrow); the 05:00, 10:00 and 15:00 runs include today.
 
 ---
 
 ### `GET /api/v1/forecast/{station_id}`
 
-Get the latest forecast for a **single station**.
+Get the latest forecast for a **single station**. Requires auth.
 
 **Path parameters:**
-- `station_id`: `pajares` | `sanisidro` | `fuentes`
+- `station_id`: a station key from `config/stations.yaml` (currently `pajares` | `sanisidro` | `fuentes`)
 
 **Response 200:**
 ```json
@@ -136,18 +155,24 @@ Get the latest forecast for a **single station**.
 }
 ```
 
+`days` has the same shape as in `GET /forecast`. If no forecast is stored for the station, `generated_at` and `run_hour` are `null` and `days` is `[]`.
+
+**Errors:** `404` if the station id is unknown (`"Station '<id>' not found. Valid: ..."`).
+
 ---
 
 ### `GET /api/v1/forecast/history`
 
-Get past forecast runs (archived when a new run replaces them).
+Get past forecast rows (archived from `current_forecasts` when a new run replaces them), newest `generated_at` first. Requires auth.
 
 **Query parameters:**
-- `station_id` (optional): filter by station
-- `date_from` (optional): earliest prediction date (`YYYY-MM-DD`)
-- `date_to` (optional): latest prediction date (`YYYY-MM-DD`)
-- `limit` (optional, default 50, max 200): number of runs to return
-- `offset` (optional, default 0): pagination offset
+- `station_id` (optional): filter by station (not validated against the station list; unknown ids return no rows)
+- `date_from` (optional): earliest `prediction_date` (`YYYY-MM-DD`, string comparison, no format validation)
+- `date_to` (optional): latest `prediction_date` (`YYYY-MM-DD`, same caveat)
+- `limit` (optional, default 50, min 1, max 200): number of rows to return
+- `offset` (optional, default 0, min 0): pagination offset
+
+Out-of-range `limit`/`offset` return `422`.
 
 **Response 200:**
 ```json
@@ -170,13 +195,15 @@ Get past forecast runs (archived when a new run replaces them).
 }
 ```
 
+Each item in `runs` is one archived station/day row. `total` is the number of rows matching the filters (ignoring `limit`/`offset`). Fields: `generated_at` (str), `run_hour` (int), `prediction_date` (str), `station_id` (str), `open_probability`, `km_open` (floats, nullable), `crowd_level`, `prediction_source` (str, nullable).
+
 ---
 
 ## System
 
 ### `GET /api/v1/health`
 
-Public health check endpoint.
+Public health check endpoint (no auth). `timestamp` is the server's current local time.
 
 **Response 200:**
 ```json
@@ -190,15 +217,15 @@ Public health check endpoint.
 
 ### `GET /api/v1/status`
 
-System status: last forecast run, next scheduled run, model info, bot status.
+System status: last forecast run, next scheduled run, model info, bot status. Requires auth.
 
 **Response 200:**
 ```json
 {
   "last_forecast_run": "2026-03-13T10:00:00+01:00",
   "next_forecast_run": "2026-03-13T15:00:00+01:00",
-  "last_training_run": "2026-03-10T03:00:00+01:00",
-  "next_training_run": "2026-03-17T03:00:00+01:00",
+  "last_training_run": "2026-03-08T21:00:12+01:00",
+  "next_training_run": "2026-03-15T21:00:00+01:00",
   "models": {
     "station_open": "station_open",
     "km_open": "km_open",
@@ -210,20 +237,26 @@ System status: last forecast run, next scheduled run, model info, bot status.
 }
 ```
 
+**Fields:**
+- `last_forecast_run` (str, nullable): `generated_at` of the stored current forecast.
+- `next_forecast_run`, `next_training_run` (str, nullable): next APScheduler fire times, computed when the app starts (null if unavailable).
+- `last_training_run` (str, nullable): latest `completed_at` in `training_runs`.
+- `models` (object, str to str): one entry per `ml/models/*.joblib` file, keyed and valued by the file stem (e.g. `station_open`).
+- `telegram_bot_active` (bool): true only if the in-process bot started (requires `TELEGRAM_BOT_TOKEN`).
+- `stations_count` (int): number of stations in `config/stations.yaml`.
+- `database_size_mb` (float): SQLite file size rounded to 1 decimal; `0.0` if the file does not exist.
+
 ---
 
 ## Internal Schedule
 
-The backend (FastAPI + APScheduler) orchestrates these tasks internally:
+The FastAPI lifespan (`app/main.py`) starts a `BackgroundScheduler` (timezone Europe/Madrid) and, if `TELEGRAM_BOT_TOKEN` is set, the Telegram bot in the same process:
 
-| Hour (Europe/Madrid) | Task |
+| Time (Europe/Madrid) | Task |
 |---|---|
-| 00:00 | Forecast run: today + 7 days |
-| 05:00 | Forecast run: today + 7 days |
-| 10:00 | Forecast run: today + 7 days |
-| 15:00 | Forecast run: tomorrow + 6 days |
-| 20:00 | Forecast run: tomorrow + 6 days |
-| Weekly (Mon 03:00) | ML model retraining |
+| 05:00, 10:00, 15:00 | Standard forecast run (today included) |
+| 20:00 | Extended forecast run (from tomorrow), plus webcams, crowd analysis, actuals and notifications |
+| Sunday 21:00 | ML model retraining |
 
 ---
 
@@ -241,6 +274,7 @@ The backend (FastAPI + APScheduler) orchestrates these tasks internally:
 ### `current_forecasts` / `past_forecasts`
 | Column | Type |
 |---|---|
+| id | INTEGER PK |
 | generated_at | TEXT |
 | run_hour | INTEGER |
 | station_id | TEXT |
@@ -250,7 +284,6 @@ The backend (FastAPI + APScheduler) orchestrates these tasks internally:
 | crowd_level | TEXT |
 | sky_condition | TEXT |
 | snow_type | TEXT |
-| weather_code | INTEGER |
 | weather_summary | TEXT |
 | rule_notes_json | TEXT |
 | prediction_source | TEXT |
@@ -268,6 +301,9 @@ The backend (FastAPI + APScheduler) orchestrates these tasks internally:
 | Column | Type |
 |---|---|
 | id | INTEGER PK |
+| started_at | TEXT |
 | completed_at | TEXT |
+| dataset_table | TEXT |
+| dataset_rows | INTEGER |
 | metrics_json | TEXT |
-| parameters_json | TEXT |
+| models_dir | TEXT |
