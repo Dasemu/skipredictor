@@ -1,49 +1,45 @@
 # SkiPredictor
 
-**Autonomous Ski Station Forecasting System for Northern Spain.**
+Forecasts for three ski stations in Northern Spain: **Valgrande-Pajares**, **San Isidro**
+and **Fuentes de Invierno**. For each station and day it predicts the probability of
+opening, the kilometres of open slopes and the crowd level.
 
-SkiPredictor uses a hybrid approach (Rules Engine + Machine Learning) to provide high-accuracy forecasts for ski station status, open kilometers, and crowd levels. It targets three main stations: **Valgrande-Pajares**, **San Isidro**, and **Fuentes de Invierno**.
+## Features
 
-## 🚀 Overview
+- **Hybrid prediction**: deterministic rules (wind gust and minimum snow depth thresholds)
+  take priority; ML models (Random Forest, Gradient Boosting, LightGBM) trained on 15+
+  seasons of historical data refine the rest.
+- **Automated pipeline**: weather from Open-Meteo and station status from Infonieve,
+  collected and predicted several times a day by an internal scheduler, with weekly
+  retraining.
+- **Crowd analysis**: YOLO-based person detection on public webcam snapshots.
+- **Telegram bot**: forecasts for today, tomorrow, 3 and 7 days, daily push notifications
+  (`/suscribir`) and daily accuracy reports for admins.
+- **REST API**: FastAPI backend with JWT authentication.
+- **Mobile app**: Capacitor/React app in `mobile/`, released as an Android APK.
 
-- **Hybrid Prediction**: Combines physical rules (wind thresholds, minimum snow depth, precipitation) with ML models (Random Forest, Gradient Boosting, LightGBM) trained on 15+ years of historical data.
-- **Automated Pipeline**: Daily data collection from Open-Meteo (weather) and Infonieve (station status), followed by automated feature engineering and prediction runs.
-- **Multi-Channel Delivery**:
-  - **Telegram Bot**: Instant updates and interactive station queries.
-  - **FastAPI Backend**: Professional REST API for integration with web and mobile apps.
-  - **Scheduled Tasks**: Internal APScheduler manages forecast cycles and weekly model retraining.
-- **Crowd Analysis**: YOLOv11-based crowd detection via public webcams.
-- **Push Notifications**: Telegram users can subscribe to daily forecasts via `/suscribir` and `/desuscribir` commands.
-- **Admin Accuracy Reports**: Daily divergence analysis sent to admin Telegram accounts comparing predictions vs. actual data.
+## Quick start
 
-## 🛠️ Core Components
-
-- **Backend (`app/`)**: FastAPI server providing JWT-authenticated access to forecasts and system status.
-- **ML Engine (`ml/`, `predictor/`)**: Training and inference logic using scikit-learn and LightGBM.
-- **Bot (`bot/`)**: Telegram bot implementation for user interaction.
-- **Pipeline (`pipeline/`, `scripts/`)**: Data ingestion, scraping, and feature engineering.
-- **Storage (`storage/`)**: Unified SQLite database for historical datasets, runtime logs, and predictions.
-
-## 🏁 Quick Start
+Requires Python 3.11+ and ~2 GB of disk.
 
 ```bash
-# Clone the repository
-git clone https://git.dariosevilla.es/dasemu/skipredictor.git
+git clone https://github.com/Dasemu/skipredictor.git
 cd skipredictor
-
-# Initialize environment and start bot
-./start.sh --cron --collect-now --bot
+cp .env.example .env   # fill in TELEGRAM_BOT_TOKEN and JWT_SECRET_KEY
+./setup.sh             # venv, dependencies, historical data, initial models
+set -a; . ./.env; set +a
+.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-*See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for detailed server setup, ML training, and systemd integration.*
+This single process serves the API, runs the scheduler and the Telegram bot.
 
-## 📖 Documentation
+## Documentation
 
-- [API Specification](docs/API_SPEC.md): REST API endpoints, schemas, and authentication.
-- [Deployment Guide](docs/DEPLOYMENT.md): Server installation, cron jobs, and ML workflows.
-- [Operations Guide](docs/OPERATIONS.md): Common administrative tasks and troubleshooting.
-- [TODO / Roadmap](docs/TODO.md): Current status and planned features.
+- [Deployment](docs/DEPLOYMENT.md): server install, systemd, ML training.
+- [Operations](docs/OPERATIONS.md): day-to-day tasks, bot, notifications, troubleshooting.
+- [API specification](docs/API_SPEC.md): endpoints, schemas and authentication.
+- [Roadmap](docs/TODO.md): status and planned features.
 
-## ⚖️ License
+## License
 
 MIT License - Copyright (c) 2026 Darío Sevilla

@@ -1,6 +1,6 @@
 """Hybrid predictor combining rule-based and ML predictions.
 
-Implements the three-stage prediction pipeline defined in AGENTS.md:
+Implements the three-stage prediction pipeline described in CLAUDE.md:
 
     Stage 1 – Evaluate the rules engine.
     Stage 2 – Compute ML prediction (when rules are inconclusive).

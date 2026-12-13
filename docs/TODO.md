@@ -4,7 +4,7 @@ This file tracks the current state of the project and planned enhancements.
 
 ## 🟢 In Progress / High Priority
 
-- [ ] **Capacitor Mobile App**: Build a hybrid mobile application (iOS/Android) using the FastAPI backend.
+- [ ] **Capacitor Mobile App**: The app in `mobile/` consumes the FastAPI backend and ships as a debug-signed Android APK on every release; pending: iOS build and a release-signed APK.
 - [ ] **FastAPI Backend Expansion**: Add more robust user management and potentially a web dashboard.
 - [ ] **Advanced Crowd Analysis**: Refine the YOLO-based detection and integrate it more deeply into the hybrid predictor.
 
@@ -28,8 +28,8 @@ This file tracks the current state of the project and planned enhancements.
 - [x] **JWT Authentication**: Implemented secure API access with registration and login.
 - [x] **Hybrid Predictor**: Combined rule-based logic with ML models for high accuracy.
 - [x] **Weighted Training**: Prioritized recent historical data to account for methodological changes.
-- [x] **Telegram Bot Subprocess**: Integrated the bot directly into the FastAPI lifespan.
+- [x] **In-process Telegram Bot**: The bot runs inside the FastAPI lifespan (no subprocess).
 - [x] **Bot Command Consolidation**: Removed individual station commands (`/pajares`, `/sanisidro`, `/fuentes`, `/all`) in favor of horizon-based commands (`/hoy`, `/manana`, `/tresdias`, `/semana`).
-- [x] **Telegram Push Notifications**: Users can subscribe to daily forecast push-ups via `/suscribir` and `/desuscribir` commands.
+- [x] **Telegram Push Notifications**: Users can subscribe to daily forecast push notifications via `/suscribir` and `/desuscribir` commands.
 - [x] **Admin Accuracy Reports**: Automated daily divergence analysis sent to admin Telegram accounts, comparing predictions vs. actual data with 30-day accumulated metrics.
 - [x] **Sky Conditions & Snow Type**: Added WMO-based sky condition predictions (sunny/cloudy/foggy/snowy/thunderstorm) and snow type inference (powder/wet/hard/spring) to all forecast outputs.
