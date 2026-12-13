@@ -19,11 +19,6 @@ logger = logging.getLogger(__name__)
 # Path relative to repository root
 _CONFIG_PATH = Path(__file__).parent.parent / "config" / "stations.yaml"
 
-# Warm rain quickly degrades skiable terrain even when opening remains possible.
-_WARM_RAIN_TEMP_THRESHOLD_C = 10.0
-_WARM_RAIN_PRECIP_THRESHOLD_MM = 1.0
-_WARM_RAIN_KM_FACTOR = 0.6
-
 
 def _load_station_configs() -> dict[str, Any]:
     """Load all station configurations from stations.yaml.
