@@ -1,54 +1,80 @@
 # CLAUDE.md
 
 ## Overview
-SkiPredictor forecasts next-day status (open probability, km open, crowd level) for three
-Northern Spain ski stations, combining a rules engine with ML models (scikit-learn,
-LightGBM) and YOLO-based webcam crowd detection. Delivered via a FastAPI backend and a
-Telegram bot. See `AGENTS.md` for the full product/architecture spec.
+SkiPredictor forecasts the next days' status of three ski stations in Northern Spain
+(Valgrande-Pajares, San Isidro, Fuentes de Invierno): open probability, km open and crowd
+level. It combines a rules engine, ML models (scikit-learn, LightGBM) and YOLO webcam crowd
+detection, and serves results through a FastAPI backend and a Telegram bot. `mobile/` is a
+separate Capacitor/React app.
 
 ## Commands
 - Setup: `./setup.sh` (creates `.venv`, installs `requirements.txt`, downloads historical
   data, trains initial models).
-- Run backend + bot + scheduler: `./start.sh --cron --collect-now --bot`.
-- Run API only: `.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`.
-- Test: `.venv/bin/python -m pytest` (or `python3 -m pytest` if no venv).
-- Lint/format: none configured for the Python codebase (no ruff/black/flake8 in
-  `requirements.txt`). The `mobile/` subproject has its own `npm run lint` (ESLint) and
-  `npm run build` (tsc + vite); CI runs the Python tests plus both mobile checks.
+- Run (API + scheduler + Telegram bot, one process):
+  `.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+  The bot only starts if `TELEGRAM_BOT_TOKEN` is set.
+- Test: `.venv/bin/python -m pytest` (pytest is not in `requirements.txt`; install it).
+- Lint: none for Python. `mobile/`: `npm run lint` (ESLint) and `npm run build` (tsc + vite).
+- Full dataset build + training: `.venv/bin/python scripts/build_full_dataset.py`.
 - Retrain models: `.venv/bin/python scripts/retrain_model.py`.
+- CI (`.github/workflows/ci.yml`) runs pytest, then `npm ci`, lint and build in `mobile/`.
 
 ## Architecture
-`data_sources/` (weather + station scraping + webcams) -> `pipeline/` (dataset build +
-feature engineering) -> `ml/` + `predictor/` (rules engine, ML models, hybrid combiner) ->
-`app/` (FastAPI backend, scheduler) and `bot/` (Telegram bot). `storage/` wraps the
-SQLite database. `mobile/` is an independent Capacitor/React app, not wired into the
-Python pipeline. Full details: `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`,
-`docs/API_SPEC.md`.
+```
+data_sources/  weather (Open-Meteo), station scraping (infonieve.es), webcams, YOLO crowd
+pipeline/      dataset build + feature engineering
+ml/            training/evaluation; models saved to ml/models/*.joblib (not versioned)
+predictor/     rules.py -> ml_predictor.py -> hybrid_predictor.py, accuracy.py
+storage/       sqlite_store.py, the single source of truth (data/processed/skipredictor.db)
+app/           FastAPI (api/), APScheduler jobs (scheduler/tasks.py), lifespan in main.py
+bot/           Telegram bot, run in-process by app/main.py
+scripts/       entry points: daily collection, full dataset build, retrain, webcam history
+config/        stations.yaml (per-station params), features.yaml (variables, targets)
+```
+- Scheduler (Europe/Madrid): forecasts at 05:00, 10:00, 15:00; extended run at 20:00
+  (also webcams, crowd analysis, actuals, push notifications); retrain Sundays 21:00.
+- Models: `station_open` RandomForestClassifier, `km_open` GradientBoostingRegressor,
+  `crowd_level` LGBMClassifier.
+- Bot commands: `/start`, `/help`, `/hoy`, `/manana`, `/tresdias`, `/semana`,
+  `/suscribir`, `/desuscribir`. User-facing text is in Spanish.
+- Details: `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/API_SPEC.md`, `docs/TODO.md`.
+
+## Prediction rules
+- Hybrid pipeline: evaluate rules, then ML (only if rules don't close the station), then
+  merge in `HybridPredictor`.
+- Rules win over ML whenever physics or safety makes the outcome deterministic. Current
+  rules: wind gust >= `wind_closure_threshold` closes the station; snow depth below
+  `minimum_snow_depth` closes it and sets km to 0.
+- ML is for probabilistic refinement when rules are inconclusive. The dataset is small:
+  prefer tree-based models, cross-validation and feature-importance checks; no deep learning.
+- Predictions must be reproducible.
 
 ## Conventions
-- Station/feature parameters live in `config/stations.yaml` and `config/features.yaml`;
-  never hardcode station thresholds in code.
-- Rules always take priority over ML output when physical conditions are deterministic
-  (e.g. extreme wind closes a station regardless of the ML prediction).
-- SQLite (`storage/sqlite_store.py`) is the single source of truth; no CSV/JSON fallback
-  paths for data the DB already owns.
+- Station parameters (coordinates, altitude, thresholds, max km, webcams) live in
+  `config/stations.yaml`; weather variables, engineered features and targets in
+  `config/features.yaml`. Never hardcode them.
+- SQLite is the only store; no CSV/JSON fallbacks for data the DB owns.
+- Data collectors log their work and handle scraper failures (layout changes, HTML instead
+  of images) instead of crashing.
+- Every module has a docstring; core components have unit tests in `tests/`.
+- Keep dependencies minimal; `requirements.txt` is already heavy.
 
 ## Workflow quirks
-- Use git worktrees under `.tmp/` for parallel feature work (see `AGENTS.md`), not
-  directories outside the repo.
-- Production is assumed to run on the server unless told otherwise, even when iterating
-  locally.
+- Put worktrees under `.tmp/` (gitignored), e.g.
+  `git worktree add .tmp/<topic> -b feat/<topic> origin/development`; `cd` into it before
+  editing, and remove the worktree before deleting its branch (see `LESSONS.md`).
+- Production runs on the server unless told otherwise, even when iterating locally.
 
 ## Deployment
-Runs on a VPS/LXC under systemd (no Docker), serving the FastAPI app with an internal
-APScheduler for forecast cycles and weekly retraining. See `docs/DEPLOYMENT.md` for the
-systemd unit and `docs/OPERATIONS.md` for day-to-day tasks.
+VPS/LXC under systemd (no Docker), one uvicorn process. Systemd unit and install steps:
+`docs/DEPLOYMENT.md`; day-to-day tasks: `docs/OPERATIONS.md`. Env vars: `.env.example`.
 
 ## Gotchas
-- `requirements.txt` pulls in `ultralytics`/`opencv-python-headless` (YOLO) and
-  `lightgbm`; installs are heavy (~2 GB) and the first run downloads the YOLO weights.
-- Historical webcam downloads must resolve the real image URL (see `LESSONS.md`) or you
-  silently save HTML instead of JPEGs.
+- `ultralytics`/`opencv-python-headless` and `lightgbm` make installs ~2 GB; the first run
+  downloads YOLO weights (`yolov8n.pt` is committed).
+- Historical webcam downloads must resolve the real image URL or they silently save HTML
+  as `.jpg` (see `LESSONS.md`).
+- `data/` and `ml/models/*.joblib` are per-server and not versioned.
 
 ## Git workflow
 
@@ -75,4 +101,5 @@ fix/*  ─┴─► development ──(release PR)──► main
   `main` bumps Z. Every bump on `main` is tagged `vX.Y.Z`. X is only bumped by hand, in a PR that
   edits the files listed in `.github/version-files`. Never change the version otherwise, and leave
   `version-bot` commits alone.
-- Packages: `.github/workflows/release.yml` builds the Android APK (debug-signed) of the `mobile/` app on every `vX.Y.Z` tag (every merge into `main`) and attaches it to the release.
+- Packages: `.github/workflows/release.yml` builds the Android APK (debug-signed) of the
+  `mobile/` app on every `vX.Y.Z` tag (every merge into `main`) and attaches it to the release.
