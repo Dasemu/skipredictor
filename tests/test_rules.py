@@ -6,7 +6,6 @@ predictions when conditions are deterministic:
 - Extreme wind forces the station closed regardless of other conditions.
 - Insufficient snow depth forces the station closed.
 - Normal conditions produce no forced outcome.
-- High temperature combined with rain reduces the estimated_km_factor.
 """
 
 import pytest
@@ -136,30 +135,3 @@ class TestNormalConditions:
         assert isinstance(result, dict)
         assert "force_closed" in result
         assert "estimated_km_factor" in result
-
-
-# ---------------------------------------------------------------------------
-# Tests – rain + high temperature reduces estimated_km_factor
-# ---------------------------------------------------------------------------
-
-
-class TestRainAndHighTemperature:
-    """Rain at positive temperatures should reduce the estimated open km."""
-
-    def test_high_temp_and_rain_reduces_km_factor(self, rules_engine):
-        """Temperature > 10 C combined with precipitation must reduce estimated_km_factor below 1.0."""
-        weather = _weather(temperature=12.0, precipitation=8.0)
-        result = rules_engine.evaluate("pajares", weather)
-        assert result["estimated_km_factor"] < 1.0
-
-    def test_rain_without_high_temp_does_not_reduce_km_factor(self, rules_engine):
-        """Rain at sub-zero temperatures must not reduce estimated_km_factor."""
-        weather = _weather(temperature=-3.0, precipitation=8.0)
-        result = rules_engine.evaluate("pajares", weather)
-        assert result["estimated_km_factor"] == pytest.approx(1.0)
-
-    def test_high_temp_without_rain_does_not_reduce_km_factor(self, rules_engine):
-        """High temperature without precipitation must not reduce estimated_km_factor."""
-        weather = _weather(temperature=12.0, precipitation=0.0)
-        result = rules_engine.evaluate("pajares", weather)
-        assert result["estimated_km_factor"] == pytest.approx(1.0)

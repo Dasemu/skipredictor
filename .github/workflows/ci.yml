@@ -22,7 +22,7 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt pytest
 
       # No linter is configured for the Python codebase (no ruff/black/flake8).
       - name: Python tests
