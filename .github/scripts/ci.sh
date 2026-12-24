@@ -6,7 +6,7 @@ MODE="${1:-full}"
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 case "$MODE" in
   install)
-    python -m pip install -r requirements.txt
+    python -m pip install -r requirements.txt pytest
     (cd mobile && npm ci)
     ;;
   quick)
