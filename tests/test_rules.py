@@ -6,7 +6,7 @@ predictions when conditions are deterministic:
 - Extreme wind forces the station closed regardless of other conditions.
 - Insufficient snow depth forces the station closed.
 - Normal conditions produce no forced outcome.
-- High temperature combined with rain reduces the estimated_km_factor.
+- Warm rain leaves estimated_km_factor to the ML model.
 """
 
 import pytest
@@ -144,13 +144,13 @@ class TestNormalConditions:
 
 
 class TestRainAndHighTemperature:
-    """Rain at positive temperatures should reduce the estimated open km."""
+    """Warm rain no longer lowers the km factor; the ML model handles it."""
 
-    def test_high_temp_and_rain_reduces_km_factor(self, rules_engine):
-        """Temperature > 10 C combined with precipitation must reduce estimated_km_factor below 1.0."""
+    def test_high_temp_and_rain_leaves_km_factor_to_ml(self, rules_engine):
+        """The warm-rain rule was removed to avoid penalising km twice."""
         weather = _weather(temperature=12.0, precipitation=8.0)
         result = rules_engine.evaluate("pajares", weather)
-        assert result["estimated_km_factor"] < 1.0
+        assert result["estimated_km_factor"] == pytest.approx(1.0)
 
     def test_rain_without_high_temp_does_not_reduce_km_factor(self, rules_engine):
         """Rain at sub-zero temperatures must not reduce estimated_km_factor."""
