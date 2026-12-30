@@ -21,21 +21,9 @@ jobs:
           cache: "npm"
           cache-dependency-path: mobile/package-lock.json
 
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install dependencies
+        run: bash .github/scripts/ci.sh install
 
       # No linter is configured for the Python codebase (no ruff/black/flake8).
-      - name: Python tests
-        run: python -m pytest -q
-
-      - name: Mobile install
-        run: npm ci
-        working-directory: mobile
-
-      - name: Mobile lint
-        run: npm run lint
-        working-directory: mobile
-
-      - name: Mobile type-check and build
-        run: npm run build
-        working-directory: mobile
+      - name: Tests, lint and build
+        run: bash .github/scripts/ci.sh full
