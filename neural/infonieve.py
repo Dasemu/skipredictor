@@ -151,6 +151,9 @@ def parse_history_tsv(text: str, slug: str, season: int) -> pd.DataFrame:
         "depth_min": num("espesormin"),
         "depth_max": num("espesormax"),
         "status_code": status,
+        "pistes_open": num("pistasopen").where(is_open, 0.0).where(reported),
+        "pistes_total": num("pistastotal"),
+        "snow_quality": raw.get("calidadnieve", "").str.strip().str.lower().replace("", None),
     })
 
 
@@ -204,6 +207,9 @@ def parse_live_status(page: str, slug: str) -> dict | None:
         "depth_min": min(depths) if depths else None,
         "depth_max": max(depths) if depths else None,
         "status_code": 1.0 if is_open else 2.0,
+        "pistes_open": None,
+        "pistes_total": None,
+        "snow_quality": None,
     }
 
 

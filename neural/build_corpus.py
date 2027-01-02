@@ -60,6 +60,8 @@ def build_status(conn, full: bool) -> None:
 def build_weather(conn) -> None:
     from neural import weather  # imported lazily: needs omfiles/s3fs
     weather.update_weather(conn)
+    from neural import forecast_error
+    forecast_error.collect(conn)  # keep every forecast run before the bucket drops it
 
 
 def main() -> None:
