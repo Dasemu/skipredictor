@@ -33,6 +33,21 @@ set -a; . ./.env; set +a
 
 This single process serves the API, runs the scheduler and the Telegram bot.
 
+## Neural forecaster
+
+`neural/` is a standalone tool: one neural network for every station listed on
+Infonieve for Spain, Andorra and the French Pyrenees, forecasting open/closed and
+kilometres open for the next 7 days.
+
+```bash
+python -m neural.build_corpus all   # station catalog, 2009+ history, weather
+python -m neural.train              # held-out evaluation + final model
+python -m neural.predict            # forecast table
+python -m neural.report             # HTML viewer: forecast, reliability, backtest
+```
+
+See [docs/NEURAL.md](docs/NEURAL.md) for data sources, the model and how it is evaluated.
+
 ## Documentation
 
 - [Deployment](docs/DEPLOYMENT.md): server install, systemd, ML training.

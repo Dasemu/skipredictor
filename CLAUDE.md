@@ -17,6 +17,8 @@ separate Capacitor/React app.
 - Lint: none for Python. `mobile/`: `npm run lint` (ESLint) and `npm run build` (tsc + vite).
 - Full dataset build + training: `.venv/bin/python scripts/build_full_dataset.py`.
 - Retrain models: `.venv/bin/python scripts/retrain_model.py`.
+- Neural forecaster (standalone, see `docs/NEURAL.md`): `python -m neural.build_corpus all`,
+  `python -m neural.train`, `python -m neural.predict`, `python -m neural.report`.
 - CI (`.github/workflows/ci.yml`) runs pytest, then `npm ci`, lint and build in `mobile/`.
 
 ## Architecture
@@ -49,6 +51,10 @@ config/        stations.yaml (per-station params), features.yaml (variables, tar
   prefer tree-based models, cross-validation and feature-importance checks; no deep learning.
 - Predictions must be reproducible.
 
+`neural/` is a separate, self-contained forecaster (one network for ~60 stations in Spain,
+Andorra and the French Pyrenees). It has its own corpus (`data/neural/corpus.db`) and does
+not import from or feed the legacy pipeline, API or bot.
+
 ## Conventions
 - Station parameters (coordinates, altitude, thresholds, max km, webcams) live in
   `config/stations.yaml`; weather variables, engineered features and targets in
@@ -77,6 +83,12 @@ VPS/LXC under systemd (no Docker), one uvicorn process. Systemd unit and install
 - Historical webcam downloads must resolve the real image URL or they silently save HTML
   as `.jpg` (see `LESSONS.md`).
 - `data/` and `ml/models/*.joblib` are per-server and not versioned.
+- `neural/` reads weather from Open-Meteo's public S3 bucket (`omfiles` + `s3fs`), not the
+  HTTP API, which rate-limits shared IPs. Per-variable ERA5 directories differ in which
+  year/chunk files exist, so list them instead of computing names.
+- Infonieve's history TSV lags ~4 days and marks "no report" with an empty status or
+  `idestado=0`; neither means closed. `neural/infonieve.py` holds the label rules.
+- Evaluate by season, never with shuffled folds: consecutive days are near-duplicates.
 
 ## Git workflow
 
