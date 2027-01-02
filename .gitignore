@@ -33,3 +33,8 @@ bot/.env
 
 # pytest
 .pytest_cache/
+
+# Neural forecaster (corpus is rebuilt per machine; the small model and its metrics are versioned)
+data/neural/
+neural/artifacts/report.html
+neural/artifacts/test_predictions.npz
