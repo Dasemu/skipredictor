@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkiNet · previsión de apertura</title>
+<style>
+:root{color-scheme:light;--plane:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+--border:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#0aac23;--crit:#dc3c3d;--mid:#efefef}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--plane:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
+--grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--mid:#383838}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 2px}
+.sub{color:var(--ink2);margin:0 0 14px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px;margin-top:18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:18px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.tile b{display:block;font-size:26px;font-weight:600}.tile span{color:var(--ink2)}
+.filters{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:10px 0 12px}
+select,input[type=search]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:5px 8px}
+table{border-collapse:separate;border-spacing:2px;width:100%}
+th{font-weight:500;color:var(--ink2);text-align:center;padding:4px 6px;white-space:nowrap}
+td.name{text-align:left;white-space:nowrap;padding:3px 8px 3px 0}td.state{white-space:nowrap;color:var(--ink2);padding-right:8px}
+td.cell{text-align:center;border-radius:4px;padding:5px 4px;min-width:62px;font-variant-numeric:tabular-nums;cursor:default}
+td.cell small{display:block;font-size:11px;opacity:.85}
+.scroll{overflow-x:auto}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:22px}
+.chart h3{font-size:13px;font-weight:600;margin:0}.chart p{margin:0 0 6px;color:var(--ink2);font-size:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin:4px 0}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.legend i.box{height:10px;width:10px}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{fill:var(--ink2);font-size:11px}svg text.lab{fill:var(--ink)}
+#tip{position:fixed;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--border);
+box-shadow:0 4px 14px rgba(0,0,0,.18);border-radius:8px;padding:8px 10px;font-size:12px;display:none;z-index:9;max-width:260px}
+#tip b{display:block;margin-bottom:2px}
+details{margin-top:8px;font-size:12px;color:var(--ink2)}details table{width:auto}details td,details th{padding:2px 10px;text-align:right}
+.note{color:var(--ink2);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>SkiNet · previsión de apertura de estaciones</h1>
+<p class="sub" id="lead"></p>
+
+<div class="tiles" id="tiles"></div>
+
+<section>
+<h2>Previsión para los próximos 7 días</h2>
+<p class="sub">Probabilidad de que la estación abra y kilómetros esquiables esperados. Pasa el ratón por una celda para ver el detalle.</p>
+<div class="filters">
+<label>País <select id="country"><option value="">Todos</option><option value="ES">España</option><option value="AD">Andorra</option><option value="FR">Pirineo francés</option></select></label>
+<label>Ordenar por <select id="sort"><option value="name">Nombre</option><option value="prob">Probabilidad media</option><option value="km">Km esperados</option></select></label>
+<input type="search" id="search" placeholder="Buscar estación…" aria-label="Buscar estación">
+</div>
+<div class="legend"><span>Probabilidad de apertura:</span><span><i class="box" style="background:#cce3fd"></i>baja</span><span><i class="box" style="background:#519ced"></i>media</span><span><i class="box" style="background:#0f4a96"></i>alta</span></div>
+<div class="scroll"><table id="grid"></table></div>
+</section>
+
+<section>
+<h2>Fiabilidad medida en temporadas que el modelo no ha visto</h2>
+<p class="sub" id="split"></p>
+<div class="charts">
+<div class="chart"><h3>Acierto abierta/cerrada</h3><p>% de días acertados según la antelación</p><div class="legend" id="lg1"></div><div id="c_acc"></div></div>
+<div class="chart"><h3>Acierto cuando el estado cambia</h3><p>Solo días en que la estación abre o cierra respecto a hoy</p><div class="legend" id="lg2"></div><div id="c_chg"></div></div>
+<div class="chart"><h3>Error en kilómetros abiertos</h3><p>Error medio absoluto, en km</p><div class="legend" id="lg3"></div><div id="c_km"></div></div>
+<div class="chart"><h3>Calibración de la probabilidad</h3><p>Cuando el modelo dice X %, ¿abre el X % de las veces?</p><div class="legend" id="lg4"></div><div id="c_cal"></div></div>
+</div>
+<details><summary>Ver los datos en tabla</summary><div class="scroll" id="mtable"></div></details>
+<p class="note">La evaluación usa meteorología de reanálisis (lo que realmente ocurrió) como si fuera la previsión, así que a varios días vista el acierto real será algo menor: el error de la previsión meteorológica se suma al del modelo.</p>
+</section>
+
+<section>
+<h2>Comprobar contra la realidad</h2>
+<p class="sub">Qué probabilidad daba el modelo para cada día, con la antelación elegida, y qué pasó. Temporadas de prueba, nunca usadas para entrenar.</p>
+<div class="filters">
+<label>Estación <select id="bt_station"></select></label>
+<label>Temporada <select id="bt_season"></select></label>
+<label>Antelación <select id="bt_h"><option value="1">1 día</option><option value="3">3 días</option><option value="7">7 días</option></select></label>
+</div>
+<div class="legend"><span><i style="background:var(--s1)"></i>Probabilidad prevista</span><span><i class="box" style="background:var(--good);opacity:.35"></i>Día que abrió</span><span><i class="box" style="background:var(--mid)"></i>Día que cerró</span></div>
+<div id="c_bt"></div>
+<div class="legend" style="margin-top:14px"><span><i style="background:var(--s1)"></i>Km previstos</span><span><i style="background:var(--s2)"></i>Km reales</span></div>
+<div id="c_btkm"></div>
+<p class="note" id="bt_note"></p>
+</section>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+const esDate = s => { const [y, m, d] = s.split("-"); return `${d}/${m}/${y}`; };
+const wd = s => ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][new Date(s + "T12:00:00").getDay()];
+const num = (v, d = 1) => v == null ? "–" : v.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
+const tip = $("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
+  tip.style.top = Math.max(8, Math.min(e.clientY + 14, innerHeight - h - 8)) + "px"; }
+const hideTip = () => tip.style.display = "none";
+function el(tag, attrs, parent) { const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; }
+
+/* ---------- headline ---------- */
+const M = D.metrics, HS = Object.keys(M.skinet), MODELS = [["skinet", "SkiNet (red neuronal)", "--s1"], ["lightgbm", "LightGBM", "--s2"], ["persistence", "Persistencia (mañana = hoy)", "--s3"]].filter(m => M[m[0]]);
+$("lead").textContent = `Último parte conocido: ${esDate(D.anchor)}. ${new Set(D.forecast.map(r => r.slug)).size} estaciones de España, Andorra y el Pirineo francés.`;
+$("split").textContent = `Entrenado con las temporadas ${M.split.train_seasons[0]}-${M.split.train_seasons[1]}, ajustado con ${M.split.val_seasons.join(" y ")}, y probado con ${M.split.test_seasons.join(", ")} (${M.samples.test.toLocaleString("es-ES")} previsiones, ${M.stations} estaciones).`;
+const t1 = M.skinet["day+1"], t7 = M.skinet["day+7"];
+$("tiles").innerHTML = [["Acierto a 1 día", num(t1.accuracy * 100) + " %"], ["Acierto a 7 días", num(t7.accuracy * 100) + " %"],
+  ["Error en km a 1 día", num(t1.km_mae, 2) + " km"], ["Error en km a 7 días", num(t7.km_mae, 2) + " km"]]
+  .map(([l, v]) => `<div class="tile"><span>${l}</span><b>${v}</b></div>`).join("");
+
+/* ---------- forecast grid ---------- */
+const RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
+const days = [...new Set(D.forecast.map(r => r.date))].sort();
+const bySlug = {}; D.forecast.forEach(r => (bySlug[r.slug] = bySlug[r.slug] || { ...r, days: {} }).days[r.date] = r);
+function drawGrid() {
+  const c = $("country").value, q = $("search").value.trim().toLowerCase(), s = $("sort").value;
+  let rows = Object.values(bySlug).filter(r => (!c || r.country === c) && (!q || r.name.toLowerCase().includes(q)));
+  const mean = (r, f) => days.reduce((a, d) => a + (r.days[d][f] || 0), 0) / days.length;
+  rows.sort(s === "name" ? (a, b) => a.name.localeCompare(b.name, "es") : (a, b) => mean(b, s === "prob" ? "p_open" : "km_open") - mean(a, s === "prob" ? "p_open" : "km_open"));
+  let h = `<tr><th style="text-align:left">Estación</th><th style="text-align:left">Hoy</th>${days.map(d => `<th>${wd(d)} ${d.slice(8)}/${d.slice(5, 7)}</th>`).join("")}</tr>`;
+  for (const r of rows) {
+    h += `<tr><td class="name">${r.name}</td><td class="state">${r.open_on_anchor ? "● Abierta" : "○ Cerrada"}</td>`;
+    for (const d of days) { const x = r.days[d], i = Math.min(12, Math.floor(x.p_open * 13));
+      h += `<td class="cell" data-s="${r.slug}" data-d="${d}" style="background:${RAMP[i]};color:${i >= 6 ? "#fff" : "#0b0b0b"}">${Math.round(x.p_open * 100)} %<small>${x.km_open == null ? "" : num(x.km_open) + " km"}</small></td>`; }
+    h += "</tr>";
+  }
+  $("grid").innerHTML = h || "<tr><td>Sin resultados</td></tr>";
+}
+$("grid").addEventListener("mousemove", e => { const td = e.target.closest("td.cell"); if (!td) return hideTip();
+  const r = bySlug[td.dataset.s], x = r.days[td.dataset.d];
+  showTip(e, `<b>${r.name} · ${wd(x.date)} ${esDate(x.date)}</b>Probabilidad de abrir: ${Math.round(x.p_open * 100)} %<br>Km esperados: ${num(x.km_open)} de ${num(x.km_total)}`); });
+$("grid").addEventListener("mouseleave", hideTip);
+["country", "sort"].forEach(i => $(i).onchange = drawGrid); $("search").oninput = drawGrid; drawGrid();
+
+/* ---------- generic line chart ---------- */
+function lineChart(host, series, o) {
+  host.innerHTML = ""; const W = o.w || 420, H = o.h || 230, m = { l: 40, r: o.r == null ? 14 : o.r, t: 10, b: 30 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.title || "" }, host);
+  const xs = o.x, n = xs.length, X = i => m.l + (n === 1 ? 0 : i * (W - m.l - m.r) / (n - 1));
+  const all = series.flatMap(s => s.v.filter(v => v != null));
+  let lo = o.min != null ? o.min : Math.min(...all), hi = o.max != null ? o.max : Math.max(...all);
+  if (o.min == null) { const pad = (hi - lo) * .12 || 1; lo = Math.max(0, lo - pad); hi += pad; }
+  const Y = v => H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b);
+  const ticks = o.ticks || 4;
+  for (let i = 0; i <= ticks; i++) { const v = lo + (hi - lo) * i / ticks, y = Y(v);
+    el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: i ? "var(--grid)" : "var(--axis)" }, svg);
+    el("text", { x: m.l - 6, y: y + 4, "text-anchor": "end" }, svg).textContent = num(v, o.dec == null ? 0 : o.dec) + (o.unit || ""); }
+  const every = o.every || 1;
+  xs.forEach((x, i) => { if (i % every === 0) el("text", { x: X(i), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = x; });
+  if (o.bands) o.bands(svg, X, Y, m, H);
+  if (o.diagonal) el("line", { x1: X(0), y1: Y(xs[0]), x2: X(n - 1), y2: Y(xs[n - 1]), stroke: "var(--ink2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+  series.forEach(s => { let d = "", pen = false;
+    s.v.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(s.xi ? s.xi[i] : i).toFixed(1) + " " + Y(v).toFixed(1); pen = true; });
+    el("path", { d, fill: "none", stroke: `var(${s.c})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    if (o.dots) s.v.forEach((v, i) => v != null && el("circle", { cx: X(s.xi ? s.xi[i] : i), cy: Y(v), r: 4, fill: `var(${s.c})`, stroke: "var(--surface)", "stroke-width": 2 }, svg)); });
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", visibility: "hidden" }, svg);
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", e => { const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - m.l) / ((W - m.l - m.r) / Math.max(1, n - 1)))));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    showTip(e, o.tip(i)); });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+const legend = (id, items) => $(id).innerHTML = items.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join("");
+const hx = HS.map(h => "+" + h.split("+")[1] + " d");
+function metricChart(id, lg, key, scale, unit, dec, fixed) {
+  legend(lg, MODELS);
+  lineChart($(id), MODELS.map(([k, , c]) => ({ c, v: HS.map(h => M[k][h][key] * scale) })), { x: hx, unit, dec, dots: true, ...fixed,
+    tip: i => `<b>Antelación ${hx[i]}</b>` + MODELS.map(([k, l]) => `${l}: ${num(M[k][HS[i]][key] * scale, dec || 1)}${unit}`).join("<br>") });
+}
+metricChart("c_acc", "lg1", "accuracy", 100, " %", 0); metricChart("c_chg", "lg2", "accuracy_when_status_changes", 100, " %", 0, { min: 0, max: 100 });
+metricChart("c_km", "lg3", "km_mae", 1, "", 1);
+const CAL = [["1", "A 1 día", "--s1"], ["7", "A 7 días", "--s2"]]; legend("lg4", [...CAL, ["", "Calibración perfecta", "--ink2"]]);
+const cx = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+lineChart($("c_cal"), CAL.map(([k, , c]) => ({ c, v: D.calibration[k].map(b => b.observed), xi: D.calibration[k].map(b => b.predicted / 10) })),
+  { x: cx, min: 0, max: 100, unit: " %", dots: true, diagonal: true, every: 2,
+    tip: i => `<b>Predicho en torno al ${cx[Math.min(i, 9)]}-${cx[Math.min(i, 9)] + 10} %</b>` + CAL.map(([k, l]) => { const b = D.calibration[k][Math.min(i, D.calibration[k].length - 1)]; return `${l}: abrió el ${num(b.observed)} % (${b.n.toLocaleString("es-ES")} casos)`; }).join("<br>") });
+$("mtable").innerHTML = "<table><tr><th>Modelo</th><th>Antelación</th><th>Acierto</th><th>Acierto en cambios</th><th>AUC</th><th>Brier</th><th>Error km</th></tr>" +
+  MODELS.map(([k, l]) => HS.map(h => { const r = M[k][h]; return `<tr><td>${l}</td><td>${h}</td><td>${num(r.accuracy * 100)} %</td><td>${num(r.accuracy_when_status_changes * 100)} %</td><td>${r.auc == null ? "–" : num(r.auc, 3)}</td><td>${num(r.brier, 3)}</td><td>${num(r.km_mae, 2)}</td></tr>`; }).join("")).join("") + "</table>";
+
+/* ---------- backtest ---------- */
+const seasonOf = d => +d.slice(0, 4) - (+d.slice(5, 7) >= 8 ? 0 : 1);
+const slugs = Object.keys(D.backtest).sort((a, b) => (D.names[a] || a).localeCompare(D.names[b] || b, "es"));
+$("bt_station").innerHTML = slugs.map(s => `<option value="${s}">${D.names[s] || s}</option>`).join("");
+if (slugs.includes("valgrande-pajares")) $("bt_station").value = "valgrande-pajares";
+function drawBt(resetSeason) {
+  const b = D.backtest[$("bt_station").value], seasons = [...new Set(b.date.map(seasonOf))].sort();
+  if (resetSeason) { $("bt_season").innerHTML = seasons.map(s => `<option value="${s}">${s}-${String(s + 1).slice(2)}</option>`).join(""); $("bt_season").value = seasons[Math.max(0, seasons.length - 2)]; }
+  const se = +$("bt_season").value, h = $("bt_h").value, idx = b.date.map((d, i) => seasonOf(d) === se ? i : -1).filter(i => i >= 0);
+  const x = idx.map(i => b.date[i].slice(8) + "/" + b.date[i].slice(5, 7)), p = idx.map(i => b["p" + h][i]), y = idx.map(i => b.open[i]);
+  const every = Math.ceil(idx.length / 9), ok = idx.filter((_, k) => p[k] != null && y[k] != null), hits = ok.filter(i => (b["p" + h][i] >= 50) === (b.open[i] === 1)).length;
+  const bands = (svg, X, Y, m, H) => { const w = Math.max(1, (X(1) - X(0))); y.forEach((v, k) => v != null && el("rect", { x: X(k) - w / 2, y: m.t, width: w, height: H - m.t - m.b, fill: v ? "var(--good)" : "var(--mid)", opacity: v ? .22 : .7 }, svg)); };
+  lineChart($("c_bt"), [{ c: "--s1", v: p }], { x, w: 1100, h: 240, min: 0, max: 100, unit: " %", every, bands,
+    tip: k => `<b>${esDate(b.date[idx[k]])}</b>Previsto ${h} d antes: ${p[k] == null ? "–" : p[k] + " %"}<br>Realidad: ${y[k] == null ? "sin parte" : y[k] ? "abrió" : "cerró"}` });
+  lineChart($("c_btkm"), [{ c: "--s1", v: idx.map(i => b["km" + h][i]) }, { c: "--s2", v: idx.map(i => b.km[i]) }], { x, w: 1100, h: 200, min: 0, unit: "", dec: 0, every,
+    tip: k => `<b>${esDate(b.date[idx[k]])}</b>Km previstos: ${num(b["km" + h][idx[k]])}<br>Km reales: ${num(b.km[idx[k]])}` });
+  $("bt_note").textContent = ok.length ? `En esta temporada y con ${h} día(s) de antelación acertó ${hits} de ${ok.length} días (${num(hits / ok.length * 100)} %).` : "";
+}
+$("bt_station").onchange = () => drawBt(true); $("bt_season").onchange = () => drawBt(false); $("bt_h").onchange = () => drawBt(false); drawBt(true);
+</script>
+</body>
+</html>
