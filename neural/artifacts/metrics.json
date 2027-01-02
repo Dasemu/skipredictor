@@ -1,0 +1,311 @@
+{
+  "split": {
+    "train_seasons": [
+      2009,
+      2021
+    ],
+    "val_seasons": [
+      2022,
+      2023
+    ],
+    "test_seasons": [
+      2024,
+      2025,
+      2026
+    ]
+  },
+  "stations": 63,
+  "samples": {
+    "train": 124952,
+    "val": 22320,
+    "test": 25458
+  },
+  "skinet": {
+    "day+1": {
+      "n": 24140,
+      "accuracy": 0.9588235294117647,
+      "accuracy_when_status_changes": 0.24333333333333335,
+      "share_of_days_status_changes": 0.04971002485501243,
+      "auc": 0.9906026648113191,
+      "brier": 0.03288481757044792,
+      "km_mae": 1.8328704124272404,
+      "km_frac_mae": 0.04117748513817787
+    },
+    "day+2": {
+      "n": 24140,
+      "accuracy": 0.9404308202154101,
+      "accuracy_when_status_changes": 0.3318777292576419,
+      "share_of_days_status_changes": 0.07589063794531897,
+      "auc": 0.9860733565379964,
+      "brier": 0.044044025242328644,
+      "km_mae": 2.274304183115597,
+      "km_frac_mae": 0.05181296542286873
+    },
+    "day+3": {
+      "n": 24140,
+      "accuracy": 0.9314415907207954,
+      "accuracy_when_status_changes": 0.389937106918239,
+      "share_of_days_status_changes": 0.09221209610604805,
+      "auc": 0.9830119703260441,
+      "brier": 0.049871139228343964,
+      "km_mae": 2.593242931723538,
+      "km_frac_mae": 0.05883931741118431
+    },
+    "day+4": {
+      "n": 24140,
+      "accuracy": 0.9248550124275062,
+      "accuracy_when_status_changes": 0.4416988416988417,
+      "share_of_days_status_changes": 0.10729080364540182,
+      "auc": 0.9802889168226614,
+      "brier": 0.05466989800333977,
+      "km_mae": 2.8417575223046176,
+      "km_frac_mae": 0.06467044353485107
+    },
+    "day+5": {
+      "n": 24140,
+      "accuracy": 0.9189312344656172,
+      "accuracy_when_status_changes": 0.46922544951590595,
+      "share_of_days_status_changes": 0.11980115990057995,
+      "auc": 0.9779726199639894,
+      "brier": 0.05826256051659584,
+      "km_mae": 3.038016176560293,
+      "km_frac_mae": 0.06883446127176285
+    },
+    "day+6": {
+      "n": 24140,
+      "accuracy": 0.9148715824357913,
+      "accuracy_when_status_changes": 0.47813121272365805,
+      "share_of_days_status_changes": 0.12502071251035626,
+      "auc": 0.9763952547523038,
+      "brier": 0.06053496152162552,
+      "km_mae": 3.1724497341895033,
+      "km_frac_mae": 0.07207919657230377
+    },
+    "day+7": {
+      "n": 24140,
+      "accuracy": 0.9128417564208782,
+      "accuracy_when_status_changes": 0.4933753943217666,
+      "share_of_days_status_changes": 0.13131731565865784,
+      "auc": 0.9752718679016453,
+      "brier": 0.062032390385866165,
+      "km_mae": 3.289414965124247,
+      "km_frac_mae": 0.0748509019613266
+    }
+  },
+  "persistence": {
+    "day+1": {
+      "n": 24140,
+      "accuracy": 0.9502899751449876,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.04971002485501243,
+      "auc": 0.9502167329986366,
+      "brier": 0.049710024148225784,
+      "km_mae": 2.1052969708008047,
+      "km_frac_mae": 0.04489763081073761
+    },
+    "day+2": {
+      "n": 24140,
+      "accuracy": 0.9241093620546811,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.07589063794531897,
+      "auc": 0.9240730555236759,
+      "brier": 0.07589063793420792,
+      "km_mae": 2.7400611351607926,
+      "km_frac_mae": 0.05978384613990784
+    },
+    "day+3": {
+      "n": 24140,
+      "accuracy": 0.9077879038939519,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.09221209610604805,
+      "auc": 0.9078280890523004,
+      "brier": 0.09221209585666656,
+      "km_mae": 3.2473723760148254,
+      "km_frac_mae": 0.07086177170276642
+    },
+    "day+4": {
+      "n": 24140,
+      "accuracy": 0.8927091963545982,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.10729080364540182,
+      "auc": 0.8928308592620493,
+      "brier": 0.10729080438613892,
+      "km_mae": 3.705427012310301,
+      "km_frac_mae": 0.08106532692909241
+    },
+    "day+5": {
+      "n": 24140,
+      "accuracy": 0.8801988400994201,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.11980115990057995,
+      "auc": 0.8803912519055207,
+      "brier": 0.11980115622282028,
+      "km_mae": 4.077960012383966,
+      "km_frac_mae": 0.08868209272623062
+    },
+    "day+6": {
+      "n": 24140,
+      "accuracy": 0.8749792874896437,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.12502071251035626,
+      "auc": 0.8752769580884042,
+      "brier": 0.12502071261405945,
+      "km_mae": 4.3989533172834845,
+      "km_frac_mae": 0.09450341761112213
+    },
+    "day+7": {
+      "n": 24140,
+      "accuracy": 0.8686826843413422,
+      "accuracy_when_status_changes": 0.0,
+      "share_of_days_status_changes": 0.13131731565865784,
+      "auc": 0.8690707757940132,
+      "brier": 0.13131731748580933,
+      "km_mae": 4.700549302390222,
+      "km_frac_mae": 0.10023030638694763
+    }
+  },
+  "lightgbm": {
+    "day+1": {
+      "n": 24140,
+      "accuracy": 0.9628417564208782,
+      "accuracy_when_status_changes": 0.375,
+      "share_of_days_status_changes": 0.04971002485501243,
+      "auc": 0.9931661417178977,
+      "brier": 0.0283115915954113,
+      "km_mae": 2.043710030029396,
+      "km_frac_mae": 0.04908721521496773
+    },
+    "day+2": {
+      "n": 24140,
+      "accuracy": 0.9474730737365369,
+      "accuracy_when_status_changes": 0.4344978165938865,
+      "share_of_days_status_changes": 0.07589063794531897,
+      "auc": 0.9889236991686946,
+      "brier": 0.038949042558670044,
+      "km_mae": 2.5351575760819256,
+      "km_frac_mae": 0.06184154003858566
+    },
+    "day+3": {
+      "n": 24140,
+      "accuracy": 0.9382352941176471,
+      "accuracy_when_status_changes": 0.46451033243486073,
+      "share_of_days_status_changes": 0.09221209610604805,
+      "auc": 0.9861105991175315,
+      "brier": 0.04449355602264404,
+      "km_mae": 2.9347471816326682,
+      "km_frac_mae": 0.07129178196191788
+    },
+    "day+4": {
+      "n": 24140,
+      "accuracy": 0.9321043910521956,
+      "accuracy_when_status_changes": 0.5173745173745173,
+      "share_of_days_status_changes": 0.10729080364540182,
+      "auc": 0.9836918989484769,
+      "brier": 0.04921482503414154,
+      "km_mae": 3.186767320352375,
+      "km_frac_mae": 0.07734614610671997
+    },
+    "day+5": {
+      "n": 24140,
+      "accuracy": 0.9255178127589064,
+      "accuracy_when_status_changes": 0.5369986168741355,
+      "share_of_days_status_changes": 0.11980115990057995,
+      "auc": 0.9812565140486571,
+      "brier": 0.05350015312433243,
+      "km_mae": 3.4445627970743775,
+      "km_frac_mae": 0.08244219422340393
+    },
+    "day+6": {
+      "n": 24140,
+      "accuracy": 0.9198840099420049,
+      "accuracy_when_status_changes": 0.5321404903909874,
+      "share_of_days_status_changes": 0.12502071251035626,
+      "auc": 0.9793191487209153,
+      "brier": 0.056958481669425964,
+      "km_mae": 3.5565062397463465,
+      "km_frac_mae": 0.08573193848133087
+    },
+    "day+7": {
+      "n": 24140,
+      "accuracy": 0.9166942833471416,
+      "accuracy_when_status_changes": 0.5498422712933754,
+      "share_of_days_status_changes": 0.13131731565865784,
+      "auc": 0.9778864051842002,
+      "brier": 0.059001147747039795,
+      "km_mae": 3.740114880061393,
+      "km_frac_mae": 0.08954610675573349
+    }
+  },
+  "blend_skinet_lightgbm": {
+    "day+1": {
+      "n": 24140,
+      "accuracy": 0.962178956089478,
+      "accuracy_when_status_changes": 0.3075,
+      "share_of_days_status_changes": 0.04971002485501243,
+      "auc": 0.9927128111737606,
+      "brier": 0.029439793899655342,
+      "km_mae": 1.8834347600838819,
+      "km_frac_mae": 0.04412726312875748
+    },
+    "day+2": {
+      "n": 24140,
+      "accuracy": 0.945940347970174,
+      "accuracy_when_status_changes": 0.3853711790393013,
+      "share_of_days_status_changes": 0.07589063794531897,
+      "auc": 0.9883901806093506,
+      "brier": 0.03999944403767586,
+      "km_mae": 2.332430843035475,
+      "km_frac_mae": 0.05550387501716614
+    },
+    "day+3": {
+      "n": 24140,
+      "accuracy": 0.9372410936205469,
+      "accuracy_when_status_changes": 0.42902066486972146,
+      "share_of_days_status_changes": 0.09221209610604805,
+      "auc": 0.9855596239604889,
+      "brier": 0.04562035948038101,
+      "km_mae": 2.66929287916025,
+      "km_frac_mae": 0.0633484348654747
+    },
+    "day+4": {
+      "n": 24140,
+      "accuracy": 0.9306545153272576,
+      "accuracy_when_status_changes": 0.4826254826254826,
+      "share_of_days_status_changes": 0.10729080364540182,
+      "auc": 0.9831671121338165,
+      "brier": 0.050146620720624924,
+      "km_mae": 2.9173215463099718,
+      "km_frac_mae": 0.06916209310293198
+    },
+    "day+5": {
+      "n": 24140,
+      "accuracy": 0.9239850869925434,
+      "accuracy_when_status_changes": 0.5048409405255878,
+      "share_of_days_status_changes": 0.11980115990057995,
+      "auc": 0.9808500537457149,
+      "brier": 0.054052915424108505,
+      "km_mae": 3.1427164211885064,
+      "km_frac_mae": 0.07373669743537903
+    },
+    "day+6": {
+      "n": 24140,
+      "accuracy": 0.920215410107705,
+      "accuracy_when_status_changes": 0.5119284294234593,
+      "share_of_days_status_changes": 0.12502071251035626,
+      "auc": 0.9791791513558761,
+      "brier": 0.05682927742600441,
+      "km_mae": 3.2638838163919264,
+      "km_frac_mae": 0.07687237858772278
+    },
+    "day+7": {
+      "n": 24140,
+      "accuracy": 0.915907207953604,
+      "accuracy_when_status_changes": 0.5148264984227129,
+      "share_of_days_status_changes": 0.13131731565865784,
+      "auc": 0.9780111340564638,
+      "brier": 0.05858885496854782,
+      "km_mae": 3.408218667669298,
+      "km_frac_mae": 0.08012805134057999
+    }
+  }
+}
