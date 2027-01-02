@@ -64,6 +64,8 @@ def build(db=store.DEFAULT_DB, model_path=DEFAULT_MODEL, out: Path | None = None
     table = forecast(conn, model_path)
     stations = store.read(conn, "stations").set_index("slug")
     metrics = json.loads((artifacts / "metrics.json").read_text())
+    # Show the scores obtained with forecast-like weather error, the honest ones.
+    metrics = {**metrics, **metrics.get("with_forecast_error", {})}
     blob = np.load(artifacts / "test_predictions.npz")
     names = {slug: stations.loc[slug, "name"] for slug in np.unique(blob["slug"]) if slug in stations.index}
     data = {
