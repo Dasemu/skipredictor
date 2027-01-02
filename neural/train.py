@@ -22,8 +22,8 @@ import torch
 from sklearn.metrics import roc_auc_score
 from torch import nn
 
-from neural import store
-from neural.dataset import HORIZON, Samples, build_samples
+from neural import forecast_error, store
+from neural.dataset import HORIZON, Samples, build_samples, corrupt_forecast
 from neural.model import DEFAULT_MODEL, Scaler, SkiNet, predict, save
 
 logger = logging.getLogger("neural.train")
@@ -36,6 +36,9 @@ PATIENCE = 5
 BATCH = 512
 STATION_DROPOUT = 0.05  # share of samples trained as an "unknown" station
 KM_WEIGHT = 2.0
+CHANGE_WEIGHT = 0.5  # trades ~0.2 points of accuracy for many more caught status changes
+ATTENTION = False
+FINE_TAIL_DROPOUT = 0.2  # share of training samples without 9 km forecast for days 6-7
 
 
 def split_by_season(samples: Samples) -> tuple[Samples, Samples, Samples, dict]:
@@ -52,19 +55,29 @@ def split_by_season(samples: Samples) -> tuple[Samples, Samples, Samples, dict]:
     return (*parts, info)
 
 
-def loss_fn(logit, km_logit, target_open, target_km):
+def loss_fn(logit, km_logit, target_open, target_km, today=None, change_weight: float = 0.0):
     known = ~torch.isnan(target_open)
-    bce = nn.functional.binary_cross_entropy_with_logits(logit[known], target_open[known])
+    bce = nn.functional.binary_cross_entropy_with_logits(logit, torch.nan_to_num(target_open), reduction="none")
+    weight = known.float()
+    if change_weight and today is not None:  # days the status flips are rare and matter most
+        weight = weight * (1 + change_weight * (target_open != today[:, :1]).float())
+    bce = (bce * weight).sum() / weight.sum()
     km_known = ~torch.isnan(target_km)
     km = nn.functional.l1_loss(torch.sigmoid(km_logit[km_known]), target_km[km_known])
     return bce + KM_WEIGHT * km
 
 
 def fit(train: Samples, scaler: Scaler, n_stations: int, seed: int, epochs: int,
-        val: Samples | None = None) -> tuple[SkiNet, int]:
-    """Train one model. With ``val`` it early-stops and returns the best epoch."""
+        val: Samples | None = None, sigma=None, change_weight: float = 0.0,
+        attention: bool = False) -> tuple[SkiNet, int]:
+    """Train one model. With ``val`` it early-stops and returns the best epoch.
+
+    With ``sigma`` (forecast error per lead day) the future weather is corrupted
+    afresh every epoch, and ``val`` is expected to be corrupted already.
+    """
     torch.manual_seed(seed)
-    model = SkiNet(n_stations)
+    rng = np.random.default_rng(seed)
+    model = SkiNet(n_stations, attention=attention)
     optimiser = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.OneCycleLR(
         optimiser, max_lr=2e-3, total_steps=epochs * (len(train) // BATCH + 1))
@@ -77,13 +90,15 @@ def fit(train: Samples, scaler: Scaler, n_stations: int, seed: int, epochs: int,
     best, best_state, best_epoch, stale = float("inf"), None, epochs, 0
     for epoch in range(1, epochs + 1):
         model.train()
+        if sigma is not None:
+            x["future"] = scaler.block("future", corrupt_forecast(train, sigma, rng, FINE_TAIL_DROPOUT).future)
         order = torch.randperm(len(train), generator=generator)
         for i in range(0, len(order), BATCH):
             idx = order[i:i + BATCH]
             station = x["station"][idx].clone()
             station[torch.rand(len(idx), generator=generator) < STATION_DROPOUT] = 0
             logit, km = model(x["past"][idx], x["future"][idx], x["context"][idx], station, x["today"][idx])
-            loss = loss_fn(logit, km, y_open[idx], y_km[idx])
+            loss = loss_fn(logit, km, y_open[idx], y_km[idx], x["today"][idx], change_weight)
             optimiser.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -156,27 +171,47 @@ def persistence(samples: Samples) -> tuple[np.ndarray, np.ndarray]:
     return np.repeat(today, HORIZON, 1), np.repeat(km, HORIZON, 1)
 
 
-def lightgbm_reference(train: Samples, test: Samples) -> tuple[np.ndarray, np.ndarray]:
-    """Reference 2: gradient boosting on the same information, one model per horizon."""
+def lightgbm_reference(train: Samples, others: list[Samples]) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Reference 2: gradient boosting on the same information, one model per horizon.
+
+    Returns (open probability, km fraction) for each sample set in ``others``.
+    """
     import lightgbm as lgb
 
     def table(s: Samples) -> np.ndarray:
         return np.hstack([s.context, s.past[:, -7:].reshape(len(s), -1), s.past.mean(1),
                           s.future.reshape(len(s), -1), s.station[:, None]])
 
-    x_train, x_test = table(train), table(test)
-    prob = np.zeros((len(test), HORIZON), "float32")
-    km = np.zeros_like(prob)
+    x_train, tables = table(train), [table(s) for s in others]
+    out = [(np.zeros((len(s), HORIZON), "float32"), np.zeros((len(s), HORIZON), "float32")) for s in others]
     params = dict(n_estimators=300, learning_rate=0.05, num_leaves=63, subsample=0.8,
                   subsample_freq=1, colsample_bytree=0.7, verbose=-1)
     for h in range(HORIZON):
         known = ~np.isnan(train.open[:, h])
         clf = lgb.LGBMClassifier(**params).fit(x_train[known], train.open[known, h])
-        prob[:, h] = clf.predict_proba(x_test)[:, 1]
         known_km = known & ~np.isnan(train.km_frac[:, h])
         reg = lgb.LGBMRegressor(**params).fit(x_train[known_km], train.km_frac[known_km, h])
-        km[:, h] = np.clip(reg.predict(x_test), 0, 1)
-    return prob, km
+        for (prob, km), x in zip(out, tables):
+            prob[:, h] = clf.predict_proba(x)[:, 1]
+            km[:, h] = np.clip(reg.predict(x), 0, 1)
+    return out
+
+
+def blend_weights(val: Samples, net: np.ndarray, boosted: np.ndarray) -> np.ndarray:
+    """Per-horizon weight of the network in a network/boosting average, chosen on validation."""
+    grid = np.linspace(0, 1, 21)
+    weights = np.zeros(HORIZON, "float32")
+    for h in range(HORIZON):
+        known = ~np.isnan(val.open[:, h])
+        y = val.open[known, h]
+        briers = [(((w * net[known, h] + (1 - w) * boosted[known, h]) - y) ** 2).mean() for w in grid]
+        weights[h] = grid[int(np.argmin(briers))]
+    return weights
+
+
+def summary(metrics: dict) -> str:
+    return " | ".join(f"{k[4:]} {v['accuracy'] * 100:.1f}/{v['accuracy_when_status_changes'] * 100:.0f}"
+                      f"/{v['km_mae']:.2f}" for k, v in metrics.items())
 
 
 def main() -> None:
@@ -185,49 +220,77 @@ def main() -> None:
     parser.add_argument("--out", default=str(DEFAULT_MODEL))
     parser.add_argument("--eval-only", action="store_true")
     parser.add_argument("--skip-lightgbm", action="store_true")
+    parser.add_argument("--ensemble", type=int, default=ENSEMBLE, help="networks in the ensemble")
+    parser.add_argument("--no-forecast-error", action="store_true",
+                        help="train on perfect future weather instead of corrupting it like a forecast")
+    parser.add_argument("--change-weight", type=float, default=CHANGE_WEIGHT,
+                        help="extra loss weight on days whose status differs from today")
+    parser.add_argument("--attention", action=argparse.BooleanOptionalAction, default=ATTENTION)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    torch.set_num_threads(max(1, torch.get_num_threads()))
 
-    samples, station_index = build_samples(store.connect(args.db))
+    conn = store.connect(args.db)
+    samples, station_index = build_samples(conn)
     train, val, test, info = split_by_season(samples)
     logger.info("Samples: train %d, val %d, test %d (%s)", len(train), len(val), len(test), info)
+    sigma = None if args.no_forecast_error else forecast_error.error_sigma(conn)
+    # Fixed corruption of validation and test: what the model will face with real forecasts.
+    reference_sigma = forecast_error.error_sigma(conn)
+    val_fc = corrupt_forecast(val, reference_sigma, np.random.default_rng(1001))
+    test_fc = corrupt_forecast(test, reference_sigma, np.random.default_rng(1002))
+    options = dict(sigma=sigma, change_weight=args.change_weight, attention=args.attention)
 
     scaler = Scaler.fit(train)
     models, epochs = [], []
-    for seed in range(ENSEMBLE):
-        model, best_epoch = fit(train, scaler, len(station_index), seed, MAX_EPOCHS, val)
+    for seed in range(args.ensemble):
+        model, best_epoch = fit(train, scaler, len(station_index), seed, MAX_EPOCHS,
+                                val if sigma is None else val_fc, **options)
         models.append(model)
         epochs.append(best_epoch)
-    temperature = fit_temperature(models, scaler, val)
+    temperature = fit_temperature(models, scaler, val if sigma is None else val_fc)
     prob, frac = predict(models, scaler, test, temperature)
+    prob_fc, frac_fc = predict(models, scaler, test_fc, temperature)
 
     metrics = {"split": info, "stations": len(station_index),
                "samples": {"train": len(train), "val": len(val), "test": len(test)},
+               "options": {"forecast_error": sigma is not None, "change_weight": args.change_weight,
+                           "attention": args.attention, "ensemble": args.ensemble},
                "skinet": score(test, prob, frac),
-               "persistence": score(test, *persistence(test))}
+               "persistence": score(test, *persistence(test)),
+               "with_forecast_error": {"skinet": score(test, prob_fc, frac_fc)}}
     if not args.skip_lightgbm:
-        lgb_prob, lgb_km = lightgbm_reference(train, test)
+        (lgb_val, lgb_val_km), (lgb_prob, lgb_km), (lgb_prob_fc, lgb_km_fc) = \
+            lightgbm_reference(train, [val_fc, test, test_fc])
         metrics["lightgbm"] = score(test, lgb_prob, lgb_km)
-        metrics["blend_skinet_lightgbm"] = score(test, (prob + lgb_prob) / 2, (frac + lgb_km) / 2)
+        metrics["with_forecast_error"]["lightgbm"] = score(test, lgb_prob_fc, lgb_km_fc)
+        val_prob, _ = predict(models, scaler, val_fc, temperature)
+        weights = blend_weights(val, val_prob, lgb_val)
+        w = weights[None, :]
+        metrics["blend_weights"] = [float(x) for x in weights]
+        metrics["blend"] = score(test, w * prob + (1 - w) * lgb_prob, w * frac + (1 - w) * lgb_km)
+        metrics["with_forecast_error"]["blend"] = score(
+            test, w * prob_fc + (1 - w) * lgb_prob_fc, w * frac_fc + (1 - w) * lgb_km_fc)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     (out.parent / "metrics.json").write_text(json.dumps(metrics, indent=2))
-    np.savez_compressed(out.parent / "test_predictions.npz", prob=prob, km_frac=frac,
+    np.savez_compressed(out.parent / "test_predictions.npz", prob=prob_fc, km_frac=frac_fc,
                         open=test.open, km_true=test.km_frac,
                         slug=test.meta["slug"].to_numpy(str), date=test.meta["date"].to_numpy(str),
                         km_total=test.meta["km_total"].to_numpy())
-    for name in ("skinet", "lightgbm", "blend_skinet_lightgbm", "persistence"):
+    logger.info("accuracy % / accuracy on status changes % / km error, per horizon")
+    for name in ("skinet", "lightgbm", "blend", "persistence"):
         if name in metrics:
-            logger.info("%-21s %s", name, " | ".join(
-                f"{k} acc {v['accuracy']:.3f} km {v['km_mae']:.2f}" for k, v in metrics[name].items()))
+            logger.info("perfect weather  %-11s %s", name, summary(metrics[name]))
+    for name, values in metrics["with_forecast_error"].items():
+        logger.info("forecast error   %-11s %s", name, summary(values))
     if args.eval_only:
         return
 
     final_epochs = max(3, int(round(float(np.mean(epochs)))))
     logger.info("Fitting final model on every season for %d epochs", final_epochs)
     scaler = Scaler.fit(samples)
-    final = [fit(samples, scaler, len(station_index), seed, final_epochs)[0] for seed in range(ENSEMBLE)]
+    final = [fit(samples, scaler, len(station_index), seed, final_epochs, **options)[0]
+             for seed in range(args.ensemble)]
     save(out, final, scaler, station_index, temperature,
          {"trained_through": str(samples.meta["date"].max()), "epochs": final_epochs, **info})
     logger.info("Saved %s", out)

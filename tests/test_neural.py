@@ -172,7 +172,45 @@ def test_season_in_progress_keeps_its_few_open_days(corpus):
     weather_rows = pd.read_sql_query("SELECT * FROM weather_daily WHERE slug = 'alpha'", corpus)
     status = pd.DataFrame({"slug": "alpha", "date": pd.date_range("2024-01-10", periods=4).strftime("%Y-%m-%d"),
                            "season": 2023, "reported": 1, "is_open": 1, "km_open": 10.0, "km_total": 30.0,
-                           "depth_min": 20.0, "depth_max": 40.0, "status_code": 1.0})
+                           "depth_min": 20.0, "depth_max": 40.0, "status_code": 1.0,
+                           "pistes_open": 5.0, "pistes_total": 10.0, "snow_quality": "polvo"})
     from neural.dataset import station_frame
     assert station_frame(station, status, weather_rows)["is_open"].sum() == 0
     assert station_frame(station, status, weather_rows, current_season=2023)["is_open"].sum() >= 4
+
+
+def test_calendar_marks_bridges_and_easter():
+    from neural.calendar_features import day_features
+    december = day_features(pd.date_range("2026-12-04", "2026-12-09"), "ES")
+    # Saturday to Tuesday 8 December (holiday), with Monday as a bridge
+    assert december["long_weekend"].tolist() == [0, 1, 1, 1, 1, 0]
+    assert december["days_to_easter"].iloc[0] > 3  # counts towards Easter 2027, not the past one
+    easter = day_features(pd.date_range("2027-03-25", "2027-03-30"), "ES")
+    assert easter["holiday"].tolist() == [1, 1, 0, 0, 1, 0]
+    assert easter["easter_week"].tolist() == [1, 1, 1, 1, 1, 0]
+
+
+def test_forecast_corruption_grows_with_lead_and_keeps_inputs(tmp_path):
+    from neural import forecast_error
+    from neural.dataset import FUTURE_FEATURES, Samples, corrupt_forecast
+    conn = store.connect(tmp_path / "c.db")
+    sigma = forecast_error.error_sigma(conn)  # nothing archived yet: default growth curve
+    assert list(sigma.index) == list(range(1, 8)) and (sigma.diff().dropna() >= 0).all().all()
+
+    n, rng = 4000, np.random.default_rng(0)
+    future = np.zeros((n, 7, len(FUTURE_FEATURES)), "float32")
+    future[..., FUTURE_FEATURES.index("h_known")] = 1.0
+    samples = Samples(np.zeros((n, 1, 1), "float32"), future, np.zeros((n, 1), "float32"),
+                              np.zeros(n, "int64"), np.zeros((n, 7), "float32"),
+                              np.zeros((n, 7), "float32"), pd.DataFrame({"slug": ["x"] * n}))
+    noisy = corrupt_forecast(samples, sigma, rng, drop_fine_tail=0.5)
+    temp = FUTURE_FEATURES.index("temp_mean")
+    spread = noisy.future[..., temp].std(axis=0)
+    assert spread[6] > 2 * spread[0] and abs(spread[0] - sigma.loc[1, "temp_mean"]) < 0.1
+    # the 9 km copy of the forecast is wrong in the same way
+    fine = FUTURE_FEATURES.index("h_temp_mean")
+    assert np.allclose(noisy.future[:, :5, fine], noisy.future[:, :5, temp])
+    assert (noisy.future[..., FUTURE_FEATURES.index("precip")] >= 0).all()
+    dropped = noisy.future[:, 6, FUTURE_FEATURES.index("h_known")] == 0
+    assert 0.4 < dropped.mean() < 0.6 and np.isnan(noisy.future[dropped, 6, fine]).all()
+    assert samples.future[..., temp].max() == 0  # the original is untouched
