@@ -18,7 +18,8 @@ separate Capacitor/React app.
 - Full dataset build + training: `.venv/bin/python scripts/build_full_dataset.py`.
 - Retrain models: `.venv/bin/python scripts/retrain_model.py`.
 - Neural forecaster (standalone, see `docs/NEURAL.md`): `python -m neural.build_corpus all`,
-  `python -m neural.train`, `python -m neural.predict`, `python -m neural.report`.
+  `python -m neural.train`, `python -m neural.predict`, `python -m neural.report`,
+  `python -m neural.forecast_error` (archives forecast runs; also run by `build_corpus weather`).
 - CI (`.github/workflows/ci.yml`) runs pytest, then `npm ci`, lint and build in `mobile/`.
 
 ## Architecture
@@ -88,6 +89,9 @@ VPS/LXC under systemd (no Docker), one uvicorn process. Systemd unit and install
   year/chunk files exist, so list them instead of computing names.
 - Infonieve's history TSV lags ~4 days and marks "no report" with an empty status or
   `idestado=0`; neither means closed. `neural/infonieve.py` holds the label rules.
+- Open-Meteo's bucket keeps IFS forecast runs for about nine days: run `build_corpus weather`
+  daily or the forecast archive (real forecast error) gets holes.
+- Changing `neural/dataset.py` feature lists invalidates `neural/artifacts/skinet.pt`; retrain.
 - Evaluate by season, never with shuffled folds: consecutive days are near-duplicates.
 
 ## Git workflow
