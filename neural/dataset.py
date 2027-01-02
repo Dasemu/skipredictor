@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from neural import store
+from neural import calendar_features, store
 
 PAST = 21
 HORIZON = 7
@@ -21,18 +21,28 @@ MAX_CARRY_DAYS = 5
 MIN_OPEN_DAYS = 10  # station-seasons with fewer open days are treated as not reported
 
 WEATHER = store.WEATHER_COLUMNS
-PAST_FEATURES = WEATHER + ["is_open", "km_frac", "depth", "status_known", "dow_sin", "dow_cos", "weekend"]
-FUTURE_FEATURES = WEATHER + [
-    "dow_sin", "dow_cos", "weekend", "doy_sin", "doy_cos",
+HRES_COLUMNS = ["temp_max", "temp_min", "temp_mean", "precip", "snowfall", "gust_max", "wind_mean"]
+HRES = [f"h_{column}" for column in HRES_COLUMNS]  # IFS 9 km, available from 2017
+QUALITY = {"q_powder": "polvo|fresca", "q_hard": "dura", "q_wet": "meda", "q_spring": "primavera"}
+DAY_FLAGS = ["holiday", "long_weekend", "christmas", "easter_week", "winter_break"]
+
+PAST_FEATURES = WEATHER + HRES + ["h_known"] + [
+    "is_open", "km_frac", "pistes_frac", "depth", "depth_min", "status_known", *QUALITY,
+    "dow_sin", "dow_cos", "weekend", "holiday", "long_weekend",
+]
+FUTURE_FEATURES = WEATHER + HRES + ["h_known"] + [
+    "dow_sin", "dow_cos", "weekend", "doy_sin", "doy_cos", *DAY_FLAGS,
     "hist_open_rate", "hist_km_frac", "same_dow_open", "same_dow_km",
 ]
 CONTEXT_FEATURES = [
     "elev_min", "elev_max", "km_total_log", "lat", "lon",
-    "doy_sin", "doy_cos",
+    "doy_sin", "doy_cos", "days_to_easter",
     "snow_7", "snow_30", "snow_season", "pdd_7", "pdd_30", "rain_7",
+    "land_snow", "land_snow_change",
     "open_frac_7", "open_frac_30", "days_since_open", "season_open_days", "season_km_max",
-    "depth_last", "hist_open_rate", "hist_km_frac", "is_open", "km_frac",
+    "depth_last", "hist_open_rate", "hist_km_frac", "is_open", "km_frac", "pistes_frac",
 ]
+LAND_SNOW_LAG = 7  # ERA5-Land is published about a week late
 
 
 @dataclass
@@ -58,7 +68,8 @@ def season_of(dates: pd.DatetimeIndex) -> np.ndarray:
 
 
 def station_frame(station: pd.Series, status: pd.DataFrame, weather: pd.DataFrame,
-                  current_season: int | None = None) -> pd.DataFrame:
+                  current_season: int | None = None, hres: pd.DataFrame | None = None,
+                  snow: pd.DataFrame | None = None) -> pd.DataFrame:
     """Continuous daily frame for one station with every derived column.
 
     ``current_season`` is exempt from the minimum-open-days filter: a season
@@ -68,6 +79,19 @@ def station_frame(station: pd.Series, status: pd.DataFrame, weather: pd.DataFram
     frame = weather.reindex(pd.date_range(weather.index.min(), weather.index.max(), freq="D"))
     frame[WEATHER] = frame[WEATHER].interpolate(limit=3).ffill().bfill()
     frame["season"] = season_of(frame.index)
+
+    if hres is not None and len(hres):
+        fine = hres.set_index(pd.to_datetime(hres["date"]))[HRES_COLUMNS].reindex(frame.index)
+        frame[HRES] = fine.to_numpy()
+    else:
+        frame[HRES] = np.nan
+    frame["h_known"] = frame[HRES[0]].notna().astype(float)
+    if snow is not None and len(snow):
+        depth_model = snow.set_index(pd.to_datetime(snow["date"]))["snow_depth"].reindex(frame.index)
+        frame["land_snow"] = np.log1p(depth_model.shift(LAND_SNOW_LAG) * 100)
+        frame["land_snow_change"] = frame["land_snow"] - np.log1p(depth_model.shift(2 * LAND_SNOW_LAG) * 100)
+    else:
+        frame["land_snow"] = frame["land_snow_change"] = np.nan
 
     status = status.set_index(pd.to_datetime(status["date"]))
     open_days = status.groupby("season")["is_open"].sum()
@@ -89,6 +113,15 @@ def station_frame(station: pd.Series, status: pd.DataFrame, weather: pd.DataFram
     depth = status["depth_max"].reindex(frame.index)
     frame["depth"] = depth.fillna(0) / 100
     frame["depth_last"] = depth.ffill(limit=7).fillna(0) / 100
+    frame["depth_min"] = status["depth_min"].reindex(frame.index).fillna(0) / 100
+    pistes = (status["pistes_open"] / status["pistes_total"].where(status["pistes_total"] > 0)).clip(0, 1)
+    pistes = pistes.reindex(frame.index).where(known)
+    pistes[frame["is_open_raw"] == 0] = 0.0
+    frame["pistes_frac"] = pistes.ffill(limit=MAX_CARRY_DAYS).fillna(0)
+    quality = status["snow_quality"].reindex(frame.index).fillna("").astype(str)
+    for column, word in QUALITY.items():
+        frame[column] = quality.str.contains(word).astype(float)
+    frame = frame.join(calendar_features.day_features(frame.index, station.get("country", "ES")))
 
     frame["dow_sin"] = np.sin(2 * np.pi * frame.index.dayofweek / 7)
     frame["dow_cos"] = np.cos(2 * np.pi * frame.index.dayofweek / 7)
@@ -168,6 +201,8 @@ def build_samples(conn, station_index: dict[str, int] | None = None,
     stations = store.read(conn, "stations").dropna(subset=["lat", "lon"])
     status = store.read(conn, "status_daily")
     weather = pd.read_sql_query("SELECT * FROM weather_daily", conn)
+    hres = {slug: part for slug, part in pd.read_sql_query("SELECT * FROM weather_hres", conn).groupby("slug")}
+    snow = {slug: part for slug, part in pd.read_sql_query("SELECT * FROM snow_model", conn).groupby("slug")}
     current_season = int(status["season"].max()) if len(status) else None
     if station_index is None:
         station_index = {slug: i + 1 for i, slug in enumerate(sorted(stations["slug"]))}
@@ -179,7 +214,7 @@ def build_samples(conn, station_index: dict[str, int] | None = None,
         st_status = status[status["slug"] == slug]
         if st_weather.empty or (st_status.empty and anchor_date is None):
             continue
-        frame = station_frame(station, st_status, st_weather, current_season)
+        frame = station_frame(station, st_status, st_weather, current_season, hres.get(slug), snow.get(slug))
         n = len(frame)
         if anchor_date is not None:
             position = frame.index.get_indexer([pd.Timestamp(anchor_date)])[0]
@@ -213,3 +248,53 @@ def build_samples(conn, station_index: dict[str, int] | None = None,
     samples = Samples(stack(0), stack(1), stack(2), stack(3).astype("int64"), stack(4), stack(5),
                       pd.concat([p[6] for p in parts], ignore_index=True))
     return samples, station_index
+
+
+# Columns whose forecast errors move together share one random draw.
+_ERROR_GROUPS = [["temp_max", "temp_min", "temp_mean"], ["dewpoint_mean"], ["precip", "snowfall"],
+                 ["gust_max", "wind_mean"], ["cloud_mean"], ["radiation"]]
+_LOG_SPACE = {"precip", "snowfall", "gust_max", "wind_mean"}
+_ERROR_PERSISTENCE = 0.8  # a forecast that is off one day tends to be off the next
+
+
+def corrupt_forecast(samples: Samples, sigma: pd.DataFrame, rng: np.random.Generator,
+                     drop_fine_tail: float = 0.0) -> Samples:
+    """Copy of ``samples`` whose future weather is wrong the way forecasts are.
+
+    ``sigma`` gives the error size per lead day (rows 1..HORIZON) and weather column
+    (see ``neural.forecast_error``). Errors grow with lead, persist from day to day,
+    and hit the 25 km and the 9 km inputs alike, since both come from the same
+    forecast. ``drop_fine_tail`` is the share of samples that lose the 9 km forecast
+    for the last days, as happens when only a short run is available.
+    """
+    future = samples.future.copy()
+    n = len(samples)
+    for group in _ERROR_GROUPS:
+        noise = np.empty((n, HORIZON), "float32")
+        noise[:, 0] = rng.standard_normal(n)
+        for h in range(1, HORIZON):
+            noise[:, h] = _ERROR_PERSISTENCE * noise[:, h - 1] + \
+                np.sqrt(1 - _ERROR_PERSISTENCE ** 2) * rng.standard_normal(n)
+        for column in group:
+            error = noise * sigma[column].to_numpy("float32")[None, :HORIZON]
+            for name in (column, f"h_{column}"):
+                if name not in FUTURE_FEATURES:
+                    continue
+                i = FUTURE_FEATURES.index(name)
+                if column in _LOG_SPACE:
+                    future[..., i] = np.clip(np.expm1(np.log1p(np.clip(future[..., i], 0, None)) + error), 0, None)
+                else:
+                    future[..., i] += error
+    future[..., FUTURE_FEATURES.index("cloud_mean")] = np.clip(future[..., FUTURE_FEATURES.index("cloud_mean")], 0, 100)
+    radiation = FUTURE_FEATURES.index("radiation")
+    future[..., radiation] = np.clip(future[..., radiation], 0, None)
+    if drop_fine_tail > 0:
+        rows = rng.random(n) < drop_fine_tail
+        fine = [FUTURE_FEATURES.index(name) for name in HRES]
+        tail = slice(5, HORIZON)
+        block = future[rows]
+        block[:, tail, :][..., fine] = np.nan
+        block[:, tail, FUTURE_FEATURES.index("h_known")] = 0.0
+        future[rows] = block
+    return Samples(samples.past, future, samples.context, samples.station, samples.open,
+                   samples.km_frac, samples.meta)

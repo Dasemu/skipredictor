@@ -21,3 +21,4 @@ ultralytics>=8.0.0
 torch>=2.2.0
 omfiles>=1.1.0
 s3fs>=2024.2.0
+holidays>=0.40
